@@ -9,8 +9,9 @@ using PlcInspector.Core.Modbus;
 namespace PlcInspector.Core.Simulation;
 
 /// <summary>
-/// Built-in, real <c>NModbus</c> TCP Slave server bound to <c>127.0.0.1</c> so engineers and evaluators
-/// can immediately inspect live multi-endian Float32, Int32, Int16, and bitmask telemetry without a physical PLC.
+/// Built-in, real <c>NModbus</c> TCP Slave server bound to <c>127.0.0.1</c> supporting all 4 Modbus
+/// memory tables (Coils <c>0x</c>, Discrete Inputs <c>1x</c>, Input Registers <c>3x</c>, Holding Registers <c>4x</c>)
+/// so engineers can immediately test FC01–FC16 reads, writes, and 4-endian decoding without hardware.
 /// </summary>
 public sealed class EmbeddedModbusSimulator : IAsyncDisposable
 {
@@ -45,6 +46,10 @@ public sealed class EmbeddedModbusSimulator : IAsyncDisposable
         _slave = factory.CreateSlave(slaveId);
         _network.AddSlave(_slave);
 
+        // Seed writable Coils (0x) once so FC05/FC15 writes persist without being overwritten
+        _slave.DataStore.CoilDiscretes.WritePoints(0,
+            [true, false, true, true, false, false, true, false, false, true, false, false]);
+
         UpdateTelemetryFrame(0);
 
         var token = _cts.Token;
@@ -77,7 +82,6 @@ public sealed class EmbeddedModbusSimulator : IAsyncDisposable
         }
     }
 
-    /// <summary>Allows deterministic register writes (for tests or manual overrides).</summary>
     public void WriteHoldingRegisters(ushort startAddress, ushort[] values)
     {
         if (_slave is null) throw new InvalidOperationException("Simulator is not started.");
@@ -88,6 +92,18 @@ public sealed class EmbeddedModbusSimulator : IAsyncDisposable
     {
         if (_slave is null) throw new InvalidOperationException("Simulator is not started.");
         _slave.DataStore.InputRegisters.WritePoints(startAddress, values);
+    }
+
+    public void WriteCoils(ushort startAddress, bool[] values)
+    {
+        if (_slave is null) throw new InvalidOperationException("Simulator is not started.");
+        _slave.DataStore.CoilDiscretes.WritePoints(startAddress, values);
+    }
+
+    public void WriteDiscreteInputs(ushort startAddress, bool[] values)
+    {
+        if (_slave is null) throw new InvalidOperationException("Simulator is not started.");
+        _slave.DataStore.CoilInputs.WritePoints(startAddress, values);
     }
 
     private void UpdateTelemetryFrame(long step)
@@ -122,6 +138,16 @@ public sealed class EmbeddedModbusSimulator : IAsyncDisposable
 
         _slave.DataStore.HoldingRegisters.WritePoints(0, frame);
         _slave.DataStore.InputRegisters.WritePoints(0, frame);
+
+        // Simulate read-only field discrete inputs (FC02 — e.g. limit switches & safety interlocks)
+        bool[] di = new bool[12];
+        di[0] = true; // E-Stop healthy
+        di[1] = true; // Control power OK
+        di[2] = (step % 4) < 2; // Rotating pulse sensor
+        di[3] = (step % 8) < 4; // Proximity sensor
+        for (int b = 4; b < 12; b++)
+            di[b] = ((statusMask >> (b - 4)) & 1) == 1;
+        _slave.DataStore.CoilInputs.WritePoints(0, di);
     }
 
     public async Task StopAsync()

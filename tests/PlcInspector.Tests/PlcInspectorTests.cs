@@ -33,7 +33,7 @@ public class PlcInspectorTests
     }
 
     [Fact]
-    public async Task EmbeddedModbusSimulator_ServesRealLoopbackTcpFrames_DecodedAcrossAllFourEndians()
+    public async Task EmbeddedModbusSimulator_ServesRealLoopbackTcpFrames_DecodedAcrossAllFourEndiansWithHexCapture()
     {
         await using var sim = new EmbeddedModbusSimulator();
         sim.Start(port: 0, slaveId: 1, enableAutoTelemetry: false);
@@ -54,7 +54,7 @@ public class PlcInspectorTests
             host: "127.0.0.1",
             port: sim.BoundPort,
             slaveId: 1,
-            area: ModbusRegisterArea.HoldingRegistersFc03,
+            function: ModbusReadFunction.ReadHoldingRegistersFc03,
             startAddress: 0,
             count: 12);
 
@@ -68,6 +68,62 @@ public class PlcInspectorTests
         Assert.Equal((short)-125, result.Rows[7].SignedInt16);
         Assert.Equal("4.75", result.Rows[8].FloatBadc);
         Assert.Equal("19.50", result.Rows[10].FloatDcba);
+
+        // Verify wire-level MBAP hex frame capture (FC 03 = 0x03)
+        Assert.True(result.Frame.IsSuccess);
+        Assert.Contains("01 03 00 00 00 0C", result.Frame.TxHex);
+        Assert.Contains("01 03 18", result.Frame.RxHex);
+    }
+
+    [Fact]
+    public async Task ModbusLiveInspector_SupportsFullFc01Fc02Fc05Fc06Fc15Fc16AndEndianFloatWrites()
+    {
+        await using var sim = new EmbeddedModbusSimulator();
+        sim.Start(port: 0, slaveId: 1, enableAutoTelemetry: false);
+
+        // FC05 Write Single Coil + FC01 Read Coils
+        var fc05 = await ModbusLiveInspector.WriteSingleCoilAsync("127.0.0.1", sim.BoundPort, 1, 0, true);
+        Assert.True(fc05.Frame.IsSuccess);
+        Assert.Contains("01 05 00 00 FF 00", fc05.Frame.TxHex);
+
+        // FC15 Write Multiple Coils + FC01 Read back
+        var fc15 = await ModbusLiveInspector.WriteMultipleCoilsAsync("127.0.0.1", sim.BoundPort, 1, 2, [true, false, true, true]);
+        Assert.True(fc15.Frame.IsSuccess);
+        Assert.Contains("01 0F", fc15.Frame.TxHex);
+
+        var fc01 = await ModbusLiveInspector.PollAsync("127.0.0.1", sim.BoundPort, 1, ModbusReadFunction.ReadCoilsFc01, 0, 6);
+        Assert.Equal("00001", fc01.Rows[0].ModiconAddress);
+        Assert.Equal((ushort)1, fc01.Rows[0].RawUInt16);
+        Assert.Equal((ushort)1, fc01.Rows[2].RawUInt16);
+        Assert.Equal((ushort)0, fc01.Rows[3].RawUInt16);
+        Assert.Equal((ushort)1, fc01.Rows[4].RawUInt16);
+        Assert.Equal((ushort)1, fc01.Rows[5].RawUInt16);
+
+        // FC02 Read Discrete Inputs
+        sim.WriteDiscreteInputs(0, [true, false, true, false]);
+        var fc02 = await ModbusLiveInspector.PollAsync("127.0.0.1", sim.BoundPort, 1, ModbusReadFunction.ReadDiscreteInputsFc02, 0, 4);
+        Assert.Equal("10001", fc02.Rows[0].ModiconAddress);
+        Assert.Equal((ushort)1, fc02.Rows[0].RawUInt16);
+        Assert.Equal((ushort)0, fc02.Rows[1].RawUInt16);
+        Assert.Equal((ushort)1, fc02.Rows[2].RawUInt16);
+
+        // FC06 Write Single Register
+        var fc06 = await ModbusLiveInspector.WriteSingleRegisterAsync("127.0.0.1", sim.BoundPort, 1, 10, 0x1234);
+        Assert.True(fc06.Frame.IsSuccess);
+        Assert.Contains("01 06 00 0A 12 34", fc06.Frame.TxHex);
+
+        // FC16 Write Float32 CDAB + FC16 Write Int32 ABCD + Read back via FC03
+        var fc16Float = await ModbusLiveInspector.WriteFloat32Async("127.0.0.1", sim.BoundPort, 1, 12, 88.25f, EndianOrder.Cdab);
+        Assert.True(fc16Float.Frame.IsSuccess);
+        Assert.Contains("01 10", fc16Float.Frame.TxHex);
+
+        var fc16Int = await ModbusLiveInspector.WriteInt32Async("127.0.0.1", sim.BoundPort, 1, 14, -765432, EndianOrder.Abcd);
+        Assert.True(fc16Int.Frame.IsSuccess);
+
+        var readBack = await ModbusLiveInspector.PollAsync("127.0.0.1", sim.BoundPort, 1, ModbusReadFunction.ReadHoldingRegistersFc03, 10, 6);
+        Assert.Equal("0x1234", readBack.Rows[0].Hex);
+        Assert.Equal("88.25", readBack.Rows[2].FloatCdab);
+        Assert.Equal("-765432", readBack.Rows[4].Int32Abcd);
     }
 
     [Fact]
@@ -79,29 +135,19 @@ public class PlcInspectorTests
         Assert.False(report.IsOptimized);
         Assert.Empty(report.Conflicts);
 
-        // 4 packed Bools at byte 0.0..0.3
         Assert.Equal("DB10.DBX0.0", report.Fields.Single(f => f.Path == "EmergencyStopOk").S7Address);
         Assert.Equal("DB10.DBX0.3", report.Fields.Single(f => f.Path == "Pump01RunCmd").S7Address);
-
-        // Next Word aligns to even byte 2
         Assert.Equal("DB10.DBW2", report.Fields.Single(f => f.Path == "StatusWord").S7Address);
-
-        // Real at byte 4, Real at byte 8, DInt at byte 12
         Assert.Equal("DB10.DBD4", report.Fields.Single(f => f.Path == "TankLevelPct").S7Address);
         Assert.Equal("DB10.DBD8", report.Fields.Single(f => f.Path == "FlowRateLpm").S7Address);
         Assert.Equal("DB10.DBD12", report.Fields.Single(f => f.Path == "BatchCounter").S7Address);
-
-        // Nested Struct Motor01 starts at byte 16
         Assert.Equal("DB10.DBX16.0", report.Fields.Single(f => f.Path == "Motor01.Running").S7Address);
         Assert.Equal("DB10.DBX16.1", report.Fields.Single(f => f.Path == "Motor01.Fault").S7Address);
         Assert.Equal("DB10.DBW18", report.Fields.Single(f => f.Path == "Motor01.SpeedRpm").S7Address);
         Assert.Equal("DB10.DBD20", report.Fields.Single(f => f.Path == "Motor01.CurrentAmp").S7Address);
-
-        // Array[0..3] of Real starts at byte 24 -> 24, 28, 32, 36
         Assert.Equal("DB10.DBD24", report.Fields.Single(f => f.Path == "ZoneTemps[0]").S7Address);
         Assert.Equal("DB10.DBD36", report.Fields.Single(f => f.Path == "ZoneTemps[3]").S7Address);
 
-        // String[16] = 2 header bytes + 16 chars = 18 bytes at byte 40..57 -> total 58 bytes
         var strField = report.Fields.Single(f => f.Path == "ActiveRecipe");
         Assert.Equal(40, strField.ByteOffset);
         Assert.Equal(18, strField.ByteLength);
@@ -117,10 +163,10 @@ public class PlcInspectorTests
     {
         var mappings = new[]
         {
-            ("TankLevel", "DB10.DBD4"),    // occupies bytes 4..7
-            ("StatusWord", "DB10.DBW2"),   // occupies bytes 2..3 (clean)
-            ("FaultyWord", "DB10.DBW6"),   // overlaps bytes 6..7 of DBD4!
-            ("FaultyBit", "DB10.DBX5.2")   // overlaps byte 5 of DBD4!
+            ("TankLevel", "DB10.DBD4"),
+            ("StatusWord", "DB10.DBW2"),
+            ("FaultyWord", "DB10.DBW6"),
+            ("FaultyBit", "DB10.DBX5.2")
         };
 
         var conflicts = TiaDbAnalyzer.DetectExternalTagConflicts(mappings);

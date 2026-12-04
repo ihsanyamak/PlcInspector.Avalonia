@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -22,17 +23,21 @@ namespace PlcInspector.App;
 
 public partial class MainWindow : Window
 {
+    private const int MaxFrameHistory = 80;
     private readonly EmbeddedModbusSimulator _simulator = new();
     private readonly DispatcherTimer _pollTimer;
     private readonly List<Border> _bitLedBorders = [];
     private readonly List<TextBlock> _bitLedValues = [];
+    private readonly ObservableCollection<ModbusFrameCapture> _frameLog = [];
     private bool _isPolling;
+    private string _portBeforeSim = "502";
     private DbAnalysisReport? _lastDbReport;
 
     public MainWindow()
     {
         InitializeComponent();
         BuildBitLedStrip();
+        FrameLogGrid.ItemsSource = _frameLog;
 
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _pollTimer.Tick += async (_, _) => await PollModbusOnceAsync();
@@ -57,7 +62,15 @@ public partial class MainWindow : Window
         try
         {
             StartSimulatorInternal();
-            await Task.Delay(350);
+            await Task.Delay(250);
+
+            // Showcase real FC05 coil write, FC16 Float32 CDAB write, and FC03 poll in TX/RX monitor
+            var w1 = await ModbusLiveInspector.WriteSingleCoilAsync("127.0.0.1", _simulator.BoundPort, 1, 1, true);
+            AppendFrame(w1.Frame);
+
+            var w2 = await ModbusLiveInspector.WriteFloat32Async("127.0.0.1", _simulator.BoundPort, 1, 12, 84.50f, EndianOrder.Cdab);
+            AppendFrame(w2.Frame);
+
             await PollModbusOnceAsync();
 
             // Select HR 6 (Status Bitmask) so the 16-bit LED strip lights up vibrantly
@@ -102,28 +115,28 @@ public partial class MainWindow : Window
             var bitLabel = new TextBlock
             {
                 Text = $"B{bit}",
-                FontSize = 10,
+                FontSize = 9.5,
                 Foreground = new SolidColorBrush(Color.Parse("#94A3B8")),
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             var bitVal = new TextBlock
             {
                 Text = "0",
-                FontSize = 14,
+                FontSize = 13,
                 FontWeight = FontWeight.Bold,
                 FontFamily = new FontFamily("Consolas, Cascadia Mono, monospace"),
                 Foreground = new SolidColorBrush(Color.Parse("#64748B")),
                 HorizontalAlignment = HorizontalAlignment.Center
             };
-            var stack = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+            var stack = new StackPanel { Spacing = 1, HorizontalAlignment = HorizontalAlignment.Center };
             stack.Children.Add(bitLabel);
             stack.Children.Add(bitVal);
 
             var cell = new Border
             {
-                Margin = new Thickness(3, 0),
-                Padding = new Thickness(4, 6),
-                CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(2.5, 0),
+                Padding = new Thickness(3, 4),
+                CornerRadius = new CornerRadius(5),
                 Background = new SolidColorBrush(Color.Parse("#0F172A")),
                 BorderBrush = new SolidColorBrush(Color.Parse("#334155")),
                 BorderThickness = new Thickness(1),
@@ -140,9 +153,11 @@ public partial class MainWindow : Window
     {
         if (row is null) return;
 
-        BitInspectorTitle.Text = $"16-Bit Register Inspector — Offset {row.Offset} ({row.ModiconAddress})  |  Hex: {row.Hex}  |  UInt16: {row.RawUInt16}  |  Int16: {row.SignedInt16}";
-        ushort val = row.RawUInt16;
+        BitInspectorTitle.Text = row.IsBitPoint
+            ? $"Bit Point Inspector — Offset {row.Offset} ({row.ModiconAddress})  |  State: {row.Hex}"
+            : $"16-Bit Register Inspector — Offset {row.Offset} ({row.ModiconAddress})  |  Hex: {row.Hex}  |  UInt16: {row.RawUInt16}  |  Int16: {row.SignedInt16}";
 
+        ushort val = row.RawUInt16;
         for (int i = 0; i < 16; i++)
         {
             int bitPos = 15 - i;
@@ -154,6 +169,53 @@ public partial class MainWindow : Window
         }
     }
 
+    private void AppendFrame(ModbusFrameCapture frame)
+    {
+        _frameLog.Insert(0, frame);
+        while (_frameLog.Count > MaxFrameHistory)
+            _frameLog.RemoveAt(_frameLog.Count - 1);
+        FrameCountText.Text = $"{_frameLog.Count} frames";
+    }
+
+    private void OnClearFramesClick(object? sender, RoutedEventArgs e)
+    {
+        _frameLog.Clear();
+        FrameCountText.Text = "0 frames";
+    }
+
+    private void OnPollRateChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_pollTimer is null || PollRateBox is null) return;
+        int ms = PollRateBox.SelectedIndex switch
+        {
+            0 => 250,
+            1 => 500,
+            2 => 1000,
+            3 => 2000,
+            _ => 500
+        };
+        _pollTimer.Interval = TimeSpan.FromMilliseconds(ms);
+    }
+
+    private void OnWriteFuncChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (WriteValueBox is null || WriteEndianBox is null) return;
+
+        bool needsEndian = WriteFuncBox.SelectedIndex is 4 or 5;
+        WriteEndianBox.IsEnabled = needsEndian;
+
+        WriteValueBox.Watermark = WriteFuncBox.SelectedIndex switch
+        {
+            0 => "1 / 0 / true / false",
+            1 => "e.g. 1234, -50, or 0xA500",
+            2 => "e.g. 1,0,1,1,0",
+            3 => "e.g. 100,200,0x00FF",
+            4 => "e.g. 72.50",
+            5 => "e.g. 125000",
+            _ => "value"
+        };
+    }
+
     private async void OnToggleSimulatorClick(object? sender, RoutedEventArgs e)
     {
         if (_simulator.IsRunning)
@@ -161,13 +223,14 @@ public partial class MainWindow : Window
             _pollTimer.Stop();
             AutoPollToggle.IsChecked = false;
             await _simulator.StopAsync();
-            ToggleSimButton.Content = "▶ Start Built-In Simulator";
+            ModbusPortBox.Text = _portBeforeSim;
+            ToggleSimButton.Content = "▶ Start Simulator";
             ToggleSimButton.Classes.Remove("Danger");
             ToggleSimButton.Classes.Add("Success");
             SimStatusBadge.Background = new SolidColorBrush(Color.Parse("#1E293B"));
             SimStatusText.Text = "SIMULATOR: STOPPED";
             SimStatusText.Foreground = new SolidColorBrush(Color.Parse("#94A3B8"));
-            GlobalStatusText.Text = "Built-in Modbus TCP simulator stopped.";
+            GlobalStatusText.Text = $"Built-in simulator stopped (Port restored to {_portBeforeSim}).";
         }
         else
         {
@@ -180,16 +243,15 @@ public partial class MainWindow : Window
 
     private void StartSimulatorInternal()
     {
-        int port = int.TryParse(ModbusPortBox.Text, out var p) && p > 0 ? p : 5020;
+        _portBeforeSim = string.IsNullOrWhiteSpace(ModbusPortBox.Text) ? "502" : ModbusPortBox.Text.Trim();
         byte slave = byte.TryParse(ModbusSlaveBox.Text, out var s) ? s : (byte)1;
 
         try
         {
-            _simulator.Start(port, slave, enableAutoTelemetry: true);
+            _simulator.Start(5020, slave, enableAutoTelemetry: true);
         }
         catch
         {
-            // Fall back to an ephemeral port if 5020 is already occupied
             _simulator.Start(0, slave, enableAutoTelemetry: true);
         }
 
@@ -202,7 +264,7 @@ public partial class MainWindow : Window
         SimStatusBadge.Background = new SolidColorBrush(Color.Parse("#064E3B"));
         SimStatusText.Text = $"● SIMULATOR LIVE 127.0.0.1:{_simulator.BoundPort}";
         SimStatusText.Foreground = new SolidColorBrush(Color.Parse("#34D399"));
-        GlobalStatusText.Text = $"Built-in NModbus TCP slave active on 127.0.0.1:{_simulator.BoundPort} (Slave ID {slave}).";
+        GlobalStatusText.Text = $"Built-in NModbus TCP slave active on 127.0.0.1:{_simulator.BoundPort} (Slave ID {slave}, FC01–FC16 ready).";
     }
 
     private async void OnModbusPollOnceClick(object? sender, RoutedEventArgs e) => await PollModbusOnceAsync();
@@ -215,6 +277,23 @@ public partial class MainWindow : Window
             _pollTimer.Stop();
     }
 
+    private ModbusReadFunction SelectedReadFunction() => ModbusFuncBox.SelectedIndex switch
+    {
+        0 => ModbusReadFunction.ReadCoilsFc01,
+        1 => ModbusReadFunction.ReadDiscreteInputsFc02,
+        2 => ModbusReadFunction.ReadHoldingRegistersFc03,
+        3 => ModbusReadFunction.ReadInputRegistersFc04,
+        _ => ModbusReadFunction.ReadHoldingRegistersFc03
+    };
+
+    private EndianOrder SelectedWriteEndian() => WriteEndianBox.SelectedIndex switch
+    {
+        1 => EndianOrder.Cdab,
+        2 => EndianOrder.Badc,
+        3 => EndianOrder.Dcba,
+        _ => EndianOrder.Abcd
+    };
+
     private async Task PollModbusOnceAsync()
     {
         if (_isPolling) return;
@@ -222,18 +301,18 @@ public partial class MainWindow : Window
         try
         {
             string host = (ModbusHostBox.Text ?? "127.0.0.1").Trim();
-            int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 5020;
+            int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 502;
             byte slave = byte.TryParse(ModbusSlaveBox.Text, out var s) ? s : (byte)1;
             ushort start = ushort.TryParse(ModbusStartBox.Text, out var st) ? st : (ushort)0;
             ushort count = ushort.TryParse(ModbusCountBox.Text, out var cnt) ? cnt : (ushort)12;
-            var area = ModbusFuncBox.SelectedIndex == 1
-                ? ModbusRegisterArea.InputRegistersFc04
-                : ModbusRegisterArea.HoldingRegistersFc03;
+            var func = SelectedReadFunction();
 
             int prevSelected = ModbusGrid.SelectedIndex;
-            var result = await ModbusLiveInspector.PollAsync(host, port, slave, area, start, count);
+            var result = await ModbusLiveInspector.PollAsync(host, port, slave, func, start, count);
 
             ModbusGrid.ItemsSource = result.Rows;
+            AppendFrame(result.Frame);
+
             if (prevSelected >= 0 && prevSelected < result.Rows.Count)
             {
                 ModbusGrid.SelectedIndex = prevSelected;
@@ -246,7 +325,16 @@ public partial class MainWindow : Window
             }
 
             RttStatusText.Text = $"RTT: {result.RoundTripMs} ms";
-            GlobalStatusText.Text = $"Polled {result.Rows.Count} registers from {host}:{port} (Slave {slave}) at {result.TimestampUtc.ToLocalTime():HH:mm:ss}.";
+            GlobalStatusText.Text = $"{result.Frame.Operation} OK from {host}:{port} (Slave {slave}) at {result.TimestampUtc.ToLocalTime():HH:mm:ss}.";
+        }
+        catch (ModbusOperationException mox)
+        {
+            AppendFrame(mox.Frame);
+            RttStatusText.Text = "RTT: ERR";
+            string hint = ushort.TryParse(ModbusStartBox.Text, out var st) && st >= 10001
+                ? " (Hint: Modbus PDU offsets are 0-based — try Start = 0 for Modicon 40001/30001/10001)"
+                : string.Empty;
+            GlobalStatusText.Text = $"Modbus poll failed: {mox.Message}{hint}";
         }
         catch (Exception ex)
         {
@@ -259,10 +347,91 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnModbusWriteClick(object? sender, RoutedEventArgs e)
+    {
+        ModbusWriteButton.IsEnabled = false;
+        try
+        {
+            string host = (ModbusHostBox.Text ?? "127.0.0.1").Trim();
+            int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 502;
+            byte slave = byte.TryParse(ModbusSlaveBox.Text, out var s) ? s : (byte)1;
+            ushort addr = ushort.TryParse(WriteAddrBox.Text, out var a) ? a : (ushort)0;
+            string rawVal = (WriteValueBox.Text ?? string.Empty).Trim();
+
+            ModbusWriteResult res = WriteFuncBox.SelectedIndex switch
+            {
+                0 => await ModbusLiveInspector.WriteSingleCoilAsync(host, port, slave, addr, ParseBoolToken(rawVal)),
+                1 => await ModbusLiveInspector.WriteSingleRegisterAsync(host, port, slave, addr, ParseUShortToken(rawVal)),
+                2 => await ModbusLiveInspector.WriteMultipleCoilsAsync(host, port, slave, addr, ParseBoolList(rawVal)),
+                3 => await ModbusLiveInspector.WriteMultipleRegistersAsync(host, port, slave, addr, ParseUShortList(rawVal)),
+                4 => await ModbusLiveInspector.WriteFloat32Async(host, port, slave, addr,
+                        float.Parse(rawVal, CultureInfo.InvariantCulture), SelectedWriteEndian()),
+                5 => await ModbusLiveInspector.WriteInt32Async(host, port, slave, addr,
+                        int.Parse(rawVal, CultureInfo.InvariantCulture), SelectedWriteEndian()),
+                _ => throw new InvalidOperationException("Unsupported write function.")
+            };
+
+            AppendFrame(res.Frame);
+            RttStatusText.Text = $"RTT: {res.RoundTripMs} ms";
+            GlobalStatusText.Text = $"Write succeeded: {res.Operation} ({res.RoundTripMs} ms).";
+
+            // Refresh table immediately so the written value is visible right away
+            await PollModbusOnceAsync();
+        }
+        catch (ModbusOperationException mox)
+        {
+            AppendFrame(mox.Frame);
+            RttStatusText.Text = "RTT: ERR";
+            GlobalStatusText.Text = $"Modbus write failed: {mox.Message}";
+        }
+        catch (Exception ex)
+        {
+            GlobalStatusText.Text = $"Write input/execution error: {ex.Message}";
+        }
+        finally
+        {
+            ModbusWriteButton.IsEnabled = true;
+        }
+    }
+
+    private static bool ParseBoolToken(string token) => token.Trim().ToLowerInvariant() switch
+    {
+        "1" or "true" or "on" or "yes" => true,
+        "0" or "false" or "off" or "no" => false,
+        _ => throw new FormatException($"Expected 1/0 or true/false, got '{token}'.")
+    };
+
+    private static bool[] ParseBoolList(string csv)
+    {
+        var parts = csv.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) throw new FormatException("Provide comma-separated coil values, e.g. 1,0,1,1");
+        return parts.Select(ParseBoolToken).ToArray();
+    }
+
+    private static ushort ParseUShortToken(string token)
+    {
+        var t = token.Trim();
+        if (t.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return ushort.Parse(t[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        if (t.StartsWith("-", StringComparison.Ordinal))
+            return unchecked((ushort)short.Parse(t, CultureInfo.InvariantCulture));
+        return ushort.Parse(t, CultureInfo.InvariantCulture);
+    }
+
+    private static ushort[] ParseUShortList(string csv)
+    {
+        var parts = csv.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) throw new FormatException("Provide comma-separated register values, e.g. 100,200,0x1A");
+        return parts.Select(ParseUShortToken).ToArray();
+    }
+
     private void OnModbusSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (ModbusGrid.SelectedItem is RegisterInspectionRow row)
+        {
             UpdateBitLeds(row);
+            WriteAddrBox.Text = row.Offset.ToString(CultureInfo.InvariantCulture);
+        }
     }
 
     private void OnS7CpuChanged(object? sender, SelectionChangedEventArgs e)

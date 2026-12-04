@@ -1,28 +1,28 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="PlcInspector.App.MainWindow"
-        Title="PlcInspector — Industrial Modbus TCP, Siemens S7 &amp; TIA .db Utility"
-        Width="1440" Height="840"
-        MinWidth="1120" MinHeight="680"
+        Title="PlcInspector — Industrial Modbus TCP (FC01–FC16), Siemens S7 &amp; TIA .db Utility"
+        Width="1360" Height="860"
+        MinWidth="1040" MinHeight="680"
         WindowStartupLocation="CenterScreen">
 
-  <Grid RowDefinitions="Auto,*,Auto" Margin="14">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="12">
 
     <!-- Top Header Bar -->
-    <Border Grid.Row="0" Classes="Card" Margin="0,0,0,10" Padding="14,10">
+    <Border Grid.Row="0" Classes="Card" Margin="0,0,0,8" Padding="14,9">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Orientation="Vertical" Spacing="2">
           <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-            <TextBlock Text="PlcInspector" FontSize="20" FontWeight="Bold" Foreground="#F8FAFC" />
+            <TextBlock Text="PlcInspector" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC" />
             <Border Background="#0C4A6E" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
               <TextBlock Text="AVALONIA 11 • .NET 8" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" />
             </Border>
           </StackPanel>
-          <TextBlock Text="Multi-Endian Modbus TCP Inspector (ABCD / CDAB / BADC / DCBA)  •  Siemens S7 Tag Probe  •  TIA Portal .db Offset &amp; Overlap Analyzer"
-                     FontSize="12" Foreground="#94A3B8" />
+          <TextBlock Text="Modbus TCP FC01–FC16 &amp; 4-Endian Decoder  •  Live TX/RX MBAP Monitor  •  Siemens S7 Probe  •  TIA .db Offset &amp; Overlap Analyzer"
+                     FontSize="11.5" Foreground="#94A3B8" />
         </StackPanel>
 
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Border x:Name="SimStatusBadge" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="14" Padding="10,4">
             <TextBlock x:Name="SimStatusText" Text="SIMULATOR: STOPPED" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" />
           </Border>
@@ -36,51 +36,106 @@
     <!-- Main 3-Tab Workspace -->
     <TabControl Grid.Row="1" x:Name="MainTabs">
 
-      <!-- TAB 1: MODBUS TCP & 4-ENDIAN INSPECTOR -->
-      <TabItem Header="Modbus TCP &amp; 4-Endian Inspector">
-        <Grid RowDefinitions="Auto,*,Auto" Margin="0,8,0,0">
+      <!-- TAB 1: MODBUS TCP (FC01-FC16) & 4-ENDIAN INSPECTOR -->
+      <TabItem Header="Modbus TCP (FC01–FC16) &amp; 4-Endian Inspector">
+        <Grid RowDefinitions="Auto,Auto,*,Auto,168" Margin="0,6,0,0">
 
-          <!-- Connection & Simulator Controls -->
-          <Border Grid.Row="0" Classes="Card" Margin="0,0,0,10">
+          <!-- Row 0: Connection, Read Function & Polling Toolbar -->
+          <Border Grid.Row="0" Classes="Card" Margin="0,0,0,7" Padding="10,8">
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <StackPanel Margin="0,0,10,4">
-                <TextBlock Text="Host IP" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
-                <TextBox x:Name="ModbusHostBox" Text="127.0.0.1" Width="130" />
+              <StackPanel Margin="0,0,8,2">
+                <TextBlock Text="Host IP" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2" />
+                <TextBox x:Name="ModbusHostBox" Text="127.0.0.1" Width="118" />
               </StackPanel>
-              <StackPanel Margin="0,0,10,4">
-                <TextBlock Text="Port" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
-                <TextBox x:Name="ModbusPortBox" Text="5020" Width="74" />
+              <StackPanel Margin="0,0,8,2">
+                <TextBlock Text="Port" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2" />
+                <TextBox x:Name="ModbusPortBox" Text="502" Width="64" />
               </StackPanel>
-              <StackPanel Margin="0,0,10,4">
-                <TextBlock Text="Slave ID" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
-                <TextBox x:Name="ModbusSlaveBox" Text="1" Width="62" />
+              <StackPanel Margin="0,0,8,2">
+                <TextBlock Text="Slave" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2" />
+                <TextBox x:Name="ModbusSlaveBox" Text="1" Width="54" />
               </StackPanel>
-              <StackPanel Margin="0,0,10,4">
-                <TextBlock Text="Function" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
-                <ComboBox x:Name="ModbusFuncBox" Width="195" SelectedIndex="0">
+              <StackPanel Margin="0,0,8,2">
+                <TextBlock Text="Read Function" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2" />
+                <ComboBox x:Name="ModbusFuncBox" Width="192" SelectedIndex="2">
+                  <ComboBoxItem Content="FC01 — Coils (0x)" />
+                  <ComboBoxItem Content="FC02 — Discrete (1x)" />
                   <ComboBoxItem Content="FC03 — Holding (4x)" />
                   <ComboBoxItem Content="FC04 — Input (3x)" />
                 </ComboBox>
               </StackPanel>
-              <StackPanel Margin="0,0,10,4">
-                <TextBlock Text="Start" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
-                <TextBox x:Name="ModbusStartBox" Text="0" Width="64" />
+              <StackPanel Margin="0,0,8,2">
+                <TextBlock Text="Start" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2" />
+                <TextBox x:Name="ModbusStartBox" Text="0" Width="58" />
               </StackPanel>
-              <StackPanel Margin="0,0,14,4">
-                <TextBlock Text="Count" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
-                <TextBox x:Name="ModbusCountBox" Text="12" Width="64" />
+              <StackPanel Margin="0,0,8,2">
+                <TextBlock Text="Count" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2" />
+                <TextBox x:Name="ModbusCountBox" Text="12" Width="58" />
+              </StackPanel>
+              <StackPanel Margin="0,0,12,2">
+                <TextBlock Text="Poll Rate" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2" />
+                <ComboBox x:Name="PollRateBox" Width="96" SelectedIndex="1" SelectionChanged="OnPollRateChanged">
+                  <ComboBoxItem Content="250 ms" />
+                  <ComboBoxItem Content="500 ms" />
+                  <ComboBoxItem Content="1000 ms" />
+                  <ComboBoxItem Content="2000 ms" />
+                </ComboBox>
               </StackPanel>
 
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,4">
-                <Button x:Name="ToggleSimButton" Content="▶ Start Built-In Simulator" Classes="Success" Click="OnToggleSimulatorClick" />
+              <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Bottom" Margin="0,0,0,2">
+                <Button x:Name="ToggleSimButton" Content="▶ Start Simulator" Classes="Success" Click="OnToggleSimulatorClick" />
                 <Button x:Name="ModbusPollOnceButton" Content="Poll Once" Classes="Primary" Click="OnModbusPollOnceClick" />
-                <ToggleButton x:Name="AutoPollToggle" Content="Auto-Poll (500ms)" Padding="10,6" Click="OnAutoPollToggled" />
+                <ToggleButton x:Name="AutoPollToggle" Content="Auto-Poll" Padding="10,6" Click="OnAutoPollToggled" />
               </StackPanel>
             </WrapPanel>
           </Border>
 
-          <!-- Live 4-Endian Multi-Interpretation Grid -->
-          <DataGrid Grid.Row="1"
+          <!-- Row 1: Commissioning Write Bar (FC05 / FC06 / FC15 / FC16 + 4-Endian Float32/Int32) -->
+          <Border Grid.Row="1" Classes="Card" Margin="0,0,0,7" Padding="10,7" Background="#111A2E">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock Text="WRITE:" FontSize="11.5" FontWeight="Bold" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <ComboBox x:Name="WriteFuncBox" Width="240" SelectedIndex="1" Margin="0,0,8,0" SelectionChanged="OnWriteFuncChanged">
+                <ComboBoxItem Content="FC05 — Write Single Coil (0/1)" />
+                <ComboBoxItem Content="FC06 — Write Single Register" />
+                <ComboBoxItem Content="FC15 — Write Multiple Coils" />
+                <ComboBoxItem Content="FC16 — Write Multiple Registers" />
+                <ComboBoxItem Content="FC16 — Write Float32 (2 Regs)" />
+                <ComboBoxItem Content="FC16 — Write Int32 (2 Regs)" />
+              </ComboBox>
+
+              <TextBlock Text="Addr:" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" />
+              <TextBox x:Name="WriteAddrBox" Text="0" Width="64" Margin="0,0,8,0" />
+
+              <TextBlock Text="Value:" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" />
+              <TextBox x:Name="WriteValueBox" Text="1234" Width="180" Watermark="e.g. 1234 or 0x04D2" Margin="0,0,8,0" />
+
+              <TextBlock Text="Endian:" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" />
+              <ComboBox x:Name="WriteEndianBox" Width="92" SelectedIndex="0" IsEnabled="False" Margin="0,0,10,0">
+                <ComboBoxItem Content="ABCD" />
+                <ComboBoxItem Content="CDAB" />
+                <ComboBoxItem Content="BADC" />
+                <ComboBoxItem Content="DCBA" />
+              </ComboBox>
+
+              <Button x:Name="ModbusWriteButton"
+                      Content="Send Write"
+                      Background="#D97706"
+                      Foreground="#FFFFFF"
+                      FontWeight="SemiBold"
+                      Padding="12,5"
+                      CornerRadius="6"
+                      Click="OnModbusWriteClick" />
+              <TextBlock x:Name="WriteHintText"
+                         Text="Tip: Click any row below to load its offset into Addr."
+                         FontSize="11"
+                         Foreground="#64748B"
+                         VerticalAlignment="Center"
+                         Margin="12,0,0,0" />
+            </WrapPanel>
+          </Border>
+
+          <!-- Row 2: Live 4-Endian Multi-Interpretation Grid -->
+          <DataGrid Grid.Row="2"
                     x:Name="ModbusGrid"
                     AutoGenerateColumns="False"
                     IsReadOnly="True"
@@ -88,33 +143,59 @@
                     SelectionMode="Single"
                     SelectionChanged="OnModbusSelectionChanged">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Offset" Binding="{Binding Offset}" Width="82" />
+              <DataGridTextColumn Header="Addr" Binding="{Binding Offset}" Width="66" />
               <DataGridTextColumn Header="Modicon" Binding="{Binding ModiconAddress}" Width="92" />
-              <DataGridTextColumn Header="UInt16" Binding="{Binding RawUInt16}" Width="84" />
-              <DataGridTextColumn Header="Int16" Binding="{Binding SignedInt16}" Width="80" />
-              <DataGridTextColumn Header="Hex" Binding="{Binding Hex}" Width="86" />
-              <DataGridTextColumn Header="Float32 ABCD" Binding="{Binding FloatAbcd}" Width="122" />
-              <DataGridTextColumn Header="Float32 CDAB" Binding="{Binding FloatCdab}" Width="122" />
-              <DataGridTextColumn Header="Float32 BADC" Binding="{Binding FloatBadc}" Width="122" />
-              <DataGridTextColumn Header="Float32 DCBA" Binding="{Binding FloatDcba}" Width="122" />
-              <DataGridTextColumn Header="Int32 ABCD" Binding="{Binding Int32Abcd}" Width="130" />
-              <DataGridTextColumn Header="Int32 CDAB" Binding="{Binding Int32Cdab}" Width="130" />
+              <DataGridTextColumn Header="UInt16" Binding="{Binding RawUInt16}" Width="82" />
+              <DataGridTextColumn Header="Int16" Binding="{Binding SignedInt16}" Width="78" />
+              <DataGridTextColumn Header="Hex / Bit" Binding="{Binding Hex}" Width="104" />
+              <DataGridTextColumn Header="Float ABCD" Binding="{Binding FloatAbcd}" Width="114" />
+              <DataGridTextColumn Header="Float CDAB" Binding="{Binding FloatCdab}" Width="114" />
+              <DataGridTextColumn Header="Float BADC" Binding="{Binding FloatBadc}" Width="114" />
+              <DataGridTextColumn Header="Float DCBA" Binding="{Binding FloatDcba}" Width="114" />
+              <DataGridTextColumn Header="Int32 ABCD" Binding="{Binding Int32Abcd}" Width="122" />
+              <DataGridTextColumn Header="Int32 CDAB" Binding="{Binding Int32Cdab}" Width="122" />
               <DataGridTextColumn Header="16-Bit Binary" Binding="{Binding Binary16}" Width="*" />
             </DataGrid.Columns>
           </DataGrid>
 
-          <!-- 16-Bit Binary LED Strip for Selected Register -->
-          <Border Grid.Row="2" Classes="Card" Margin="0,10,0,0" Padding="12,10">
-            <Grid RowDefinitions="Auto,Auto,Auto">
+          <!-- Row 3: 16-Bit Binary LED Strip -->
+          <Border Grid.Row="3" Classes="Card" Margin="0,7,0,0" Padding="10,7">
+            <Grid RowDefinitions="Auto,Auto">
               <TextBlock Grid.Row="0"
                          x:Name="BitInspectorTitle"
                          Text="16-Bit Register Inspector — Select any row to inspect individual bits (MSB B15 → LSB B0)"
-                         FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,3" />
-              <TextBlock Grid.Row="1"
-                         x:Name="SimLegendText"
-                         Text="Built-in Simulator Map: [0..1] Float32 ABCD  •  [2..3] Float32 CDAB  •  [4..5] Int32 ABCD  •  [6] Status Bitmask  •  [7] Signed Int16  •  [8..9] Float32 BADC  •  [10..11] Float32 DCBA"
-                         FontSize="11" Foreground="#64748B" Margin="0,0,0,8" />
-              <UniformGrid Grid.Row="2" x:Name="BitLedGrid" Columns="16" />
+                         FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="0,0,0,5" />
+              <UniformGrid Grid.Row="1" x:Name="BitLedGrid" Columns="16" />
+            </Grid>
+          </Border>
+
+          <!-- Row 4: Live TX/RX MBAP Hex Frame Monitor -->
+          <Border Grid.Row="4" Classes="Card" Margin="0,7,0,0" Padding="10,7">
+            <Grid RowDefinitions="Auto,*">
+              <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,5">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <TextBlock Text="Live Modbus TCP Frame Monitor (Raw MBAP TX / RX Hex)" FontSize="11.5" FontWeight="SemiBold" Foreground="#93C5FD" />
+                  <TextBlock x:Name="FrameCountText" Text="0 frames" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Clear Log" Click="OnClearFramesClick" Padding="8,2" FontSize="11" />
+              </Grid>
+
+              <DataGrid Grid.Row="1"
+                        x:Name="FrameLogGrid"
+                        AutoGenerateColumns="False"
+                        IsReadOnly="True"
+                        CanUserResizeColumns="True"
+                        FontSize="11.5"
+                        HeadersVisibility="Column">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Time" Binding="{Binding TimestampLocal}" Width="98" />
+                  <DataGridTextColumn Header="Operation" Binding="{Binding Operation}" Width="280" />
+                  <DataGridTextColumn Header="ms" Binding="{Binding RoundTripMs}" Width="60" />
+                  <DataGridTextColumn Header="TX (MBAP Hex)" Binding="{Binding TxHex}" Width="290" />
+                  <DataGridTextColumn Header="RX (MBAP Hex)" Binding="{Binding RxHex}" Width="*" />
+                  <DataGridTextColumn Header="Status" Binding="{Binding Summary}" Width="125" />
+                </DataGrid.Columns>
+              </DataGrid>
             </Grid>
           </Border>
         </Grid>
@@ -211,7 +292,6 @@
           </Border>
 
           <Grid Grid.Row="1" ColumnDefinitions="440,12,*">
-            <!-- Left: SCL .db Editor + External Overlap Validator -->
             <Grid Grid.Column="0" RowDefinitions="*,10,180">
               <Border Grid.Row="0" Classes="Card">
                 <Grid RowDefinitions="Auto,*">
@@ -244,7 +324,6 @@
               </Border>
             </Grid>
 
-            <!-- Right: Calculated Offset Table + Conflict Alert Banner -->
             <Grid Grid.Column="2" RowDefinitions="*,Auto">
               <DataGrid Grid.Row="0"
                         x:Name="DbOffsetsGrid"
@@ -285,15 +364,15 @@
     </TabControl>
 
     <!-- Bottom Status Bar -->
-    <Border Grid.Row="2" Margin="0,8,0,0" Padding="4,2">
+    <Border Grid.Row="2" Margin="0,6,0,0" Padding="4,2">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock x:Name="GlobalStatusText"
-                   Text="Ready — click 'Start Built-In Simulator' to inspect live 4-endian Modbus TCP telemetry immediately."
-                   FontSize="12"
+                   Text="Ready — connect to any Modbus TCP device on Port 502 (FC01–FC16) or click '▶ Start Simulator' for built-in loopback telemetry."
+                   FontSize="11.5"
                    Foreground="#94A3B8" />
         <TextBlock Grid.Column="1"
                    Text="github.com/ihsanyamak/PlcInspector.Avalonia"
-                   FontSize="11.5"
+                   FontSize="11"
                    Foreground="#475569" />
       </Grid>
     </Border>

@@ -5,22 +5,24 @@
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Cross-platform **Avalonia 11** desktop commissioning utility for industrial automation engineers. Inspects live **Modbus TCP** registers across all **4 byte/word orders (`ABCD`, `CDAB`, `BADC`, `DCBA`)** simultaneously, probes **Siemens S7** PLCs over ISO-on-TCP, and analyzes **TIA Portal `.db`** offsets and SCADA/HMI address overlaps — complete with a **1-click built-in NModbus TCP Simulator** so you can try everything locally without hardware.
+Cross-platform **Avalonia 11** desktop commissioning utility for industrial automation engineers. Supports full **Modbus TCP (`FC01`–`FC16`)** reading and writing with simultaneous **4-endian (`ABCD`, `CDAB`, `BADC`, `DCBA`)** decoding/encoding and a live **wire-level TX/RX MBAP Hex Frame Monitor**, probes **Siemens S7** PLCs over ISO-on-TCP, and analyzes **TIA Portal `.db`** offsets and SCADA/HMI address overlaps — complete with a **1-click built-in NModbus TCP Simulator** so you can try everything locally without hardware.
 
 ![PlcInspector.Avalonia Live Preview](docs/preview.png)
 
 ## Why This Tool Exists
 
-During plant commissioning, integration engineers routinely lose hours guessing whether a third-party Modbus device encodes `Float32` values as `ABCD` (Big-Endian), `CDAB` (Word-Swap), `BADC` (Byte-Swap), or `DCBA` (Little-Endian), or hunting down overlapping `DBW`/`DBD` addresses between a Siemens TIA Portal Data Block and an external SCADA tag table. **PlcInspector** displays all 4 interpretations, raw hex, signed/unsigned 16-bit values, and a live 16-bit binary LED strip side by side in one lightweight desktop app.
+During plant commissioning, integration engineers routinely lose hours guessing whether a third-party Modbus device encodes `Float32` values as `ABCD` (Big-Endian), `CDAB` (Word-Swap), `BADC` (Byte-Swap), or `DCBA` (Little-Endian), verifying exact MBAP frames on the wire, or hunting down overlapping `DBW`/`DBD` addresses between a Siemens TIA Portal Data Block and an external SCADA tag table. **PlcInspector** combines all 8 standard Modbus TCP read/write functions, all 4 endian interpretations, a 16-bit binary LED strip, and a live TX/RX frame sniffer in one lightweight desktop app.
 
 ## Features
 
-- **Modbus TCP & Simultaneous 4-Endian Inspector**
-  - Reads **FC03 (Holding Registers)** and **FC04 (Input Registers)** over TCP with configurable Host, Port, Slave ID, Start offset, Count, and 500 ms Auto-Poll.
-  - Decodes every register pair side by side into **UInt16**, **Int16**, **Hex**, **Float32 (`ABCD`, `CDAB`, `BADC`, `DCBA`)**, **Int32 (`ABCD`, `CDAB`)**, and **16-Bit Binary**.
-  - Interactive **16-Bit Binary LED Strip (`B15` → `B0`)** for inspecting status words and alarm bitmasks at a glance.
+- **Full Modbus TCP Commissioning (`FC01`–`FC16`) & Simultaneous 4-Endian Inspector**
+  - **Read functions:** `FC01` (Coils `0x`), `FC02` (Discrete Inputs `1x`), `FC03` (Holding Registers `4x`), and `FC04` (Input Registers `3x`) with configurable Host, Port (default `502`), Slave ID, Start offset, Count, and Poll Rate (`250 ms` / `500 ms` / `1000 ms` / `2000 ms`).
+  - **Write functions:** `FC05` (Single Coil), `FC06` (Single Register — decimal, negative Int16, or `0xHex`), `FC15` (Multiple Coils), `FC16` (Multiple Registers, plus direct **`Float32`** and **`Int32`** writing in any chosen `ABCD`/`CDAB`/`BADC`/`DCBA` byte/word order).
+  - Decodes every register pair side by side into **UInt16**, **Int16**, **Hex**, **Float32 (`ABCD`, `CDAB`, `BADC`, `DCBA`)**, **Int32 (`ABCD`, `CDAB`)**, and **16-Bit Binary** with an interactive **16-Bit Binary LED Strip (`B15` → `B0`)**.
+- **Live Wire-Level TX/RX MBAP Hex Frame Monitor**
+  - Captures every exact transmitted (`TX`) and received (`RX`) Modbus TCP MBAP byte frame at the socket level with millisecond timestamps, operation summary, and round-trip time — including Modbus exception responses.
 - **1-Click Built-In Modbus TCP Simulator (`127.0.0.1`)**
-  - Spins up a real in-process `NModbus` TCP Slave on `127.0.0.1:5020` streaming live telemetry across all four endian formats (`[0..1] Float ABCD`, `[2..3] Float CDAB`, `[4..5] Int32 ABCD`, `[6] Status Bitmask`, `[7] Signed Int16`, `[8..9] Float BADC`, `[10..11] Float DCBA`).
+  - Spins up a real in-process `NModbus` TCP Slave on `127.0.0.1:5020` serving all 4 Modbus memory tables (`0x` Coils, `1x` Discrete Inputs, `3x` Input Registers, `4x` Holding Registers) with live multi-endian telemetry.
 - **Siemens S7 Live Tag Probe**
   - Connects to **S7-1500**, **S7-1200**, **S7-300**, and **S7-400** CPUs via `S7netplus` with automatic Rack/Slot defaults and per-tag round-trip latency and error isolation.
 - **TIA Portal `.db` Offset & Conflict Analyzer**
@@ -34,7 +36,7 @@ cd PlcInspector.Avalonia
 dotnet run --project src/PlcInspector.App
 ```
 
-Click **`▶ Start Built-In Simulator`** in the top toolbar to start live loopback Modbus TCP telemetry immediately — no PLC hardware required.
+Point **Host IP / Port** to any live Modbus TCP PLC or simulator (default `127.0.0.1:502`), or click **`▶ Start Simulator`** in the top toolbar to launch the built-in loopback Modbus TCP slave immediately.
 
 ## Build & Test
 
@@ -43,7 +45,7 @@ dotnet build --configuration Release
 dotnet test --configuration Release --no-build --verbosity normal
 ```
 
-The `xUnit` suite spins up the real `EmbeddedModbusSimulator` on an ephemeral `127.0.0.1` TCP port and verifies end-to-end `ModbusLiveInspector` polling across all four endianness orders alongside Siemens `.db` offset layout and overlap detection tests.
+The `xUnit` suite spins up the real `EmbeddedModbusSimulator` on an ephemeral `127.0.0.1` TCP port and verifies end-to-end `FC01`, `FC02`, `FC03`, `FC05`, `FC06`, `FC15`, `FC16`, 4-endian `Float32`/`Int32` round-trips, wire-level MBAP hex frame capture, and Siemens `.db` offset/overlap tests.
 
 ## Author
 
