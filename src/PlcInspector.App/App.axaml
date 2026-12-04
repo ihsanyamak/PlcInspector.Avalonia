@@ -1,0 +1,89 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PlcInspector.App.App"
+             RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+
+    <Style Selector="Window">
+      <Setter Property="Background" Value="#0B1120" />
+      <Setter Property="Foreground" Value="#E2E8F0" />
+    </Style>
+
+    <Style Selector="Border.Card">
+      <Setter Property="Background" Value="#131D33" />
+      <Setter Property="BorderBrush" Value="#24344F" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+
+    <Style Selector="Button.Primary">
+      <Setter Property="Background" Value="#0284C7" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
+    <Style Selector="Button.Success">
+      <Setter Property="Background" Value="#059669" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
+    <Style Selector="Button.Danger">
+      <Setter Property="Background" Value="#DC2626" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#0F172A" />
+      <Setter Property="BorderBrush" Value="#334155" />
+      <Setter Property="Foreground" Value="#F1F5F9" />
+      <Setter Property="CornerRadius" Value="5" />
+    </Style>
+
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="#0F172A" />
+      <Setter Property="BorderBrush" Value="#334155" />
+      <Setter Property="Foreground" Value="#F1F5F9" />
+      <Setter Property="CornerRadius" Value="5" />
+    </Style>
+
+    <Style Selector="DataGrid">
+      <Setter Property="Background" Value="#0F172A" />
+      <Setter Property="RowBackground" Value="#0F172A" />
+      <Setter Property="BorderBrush" Value="#24344F" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="GridLinesVisibility" Value="Horizontal" />
+      <Setter Property="HorizontalGridLinesBrush" Value="#1E293B" />
+      <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Menlo, monospace" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+
+    <Style Selector="DataGridColumnHeader">
+      <Setter Property="Background" Value="#162238" />
+      <Setter Property="Foreground" Value="#93C5FD" />
+      <Setter Property="FontFamily" Value="Inter, Segoe UI, sans-serif" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#94A3B8" />
+    </Style>
+
+    <Style Selector="TabItem:selected">
+      <Setter Property="Foreground" Value="#38BDF8" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -1,0 +1,302 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PlcInspector.App.MainWindow"
+        Title="PlcInspector — Industrial Modbus TCP, Siemens S7 &amp; TIA .db Utility"
+        Width="1440" Height="840"
+        MinWidth="1120" MinHeight="680"
+        WindowStartupLocation="CenterScreen">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="14">
+
+    <!-- Top Header Bar -->
+    <Border Grid.Row="0" Classes="Card" Margin="0,0,0,10" Padding="14,10">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Vertical" Spacing="2">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <TextBlock Text="PlcInspector" FontSize="20" FontWeight="Bold" Foreground="#F8FAFC" />
+            <Border Background="#0C4A6E" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
+              <TextBlock Text="AVALONIA 11 • .NET 8" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" />
+            </Border>
+          </StackPanel>
+          <TextBlock Text="Multi-Endian Modbus TCP Inspector (ABCD / CDAB / BADC / DCBA)  •  Siemens S7 Tag Probe  •  TIA Portal .db Offset &amp; Overlap Analyzer"
+                     FontSize="12" Foreground="#94A3B8" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border x:Name="SimStatusBadge" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="14" Padding="10,4">
+            <TextBlock x:Name="SimStatusText" Text="SIMULATOR: STOPPED" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" />
+          </Border>
+          <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="14" Padding="10,4">
+            <TextBlock x:Name="RttStatusText" Text="RTT: —" FontSize="11.5" FontFamily="Consolas, monospace" Foreground="#38BDF8" />
+          </Border>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Main 3-Tab Workspace -->
+    <TabControl Grid.Row="1" x:Name="MainTabs">
+
+      <!-- TAB 1: MODBUS TCP & 4-ENDIAN INSPECTOR -->
+      <TabItem Header="Modbus TCP &amp; 4-Endian Inspector">
+        <Grid RowDefinitions="Auto,*,Auto" Margin="0,8,0,0">
+
+          <!-- Connection & Simulator Controls -->
+          <Border Grid.Row="0" Classes="Card" Margin="0,0,0,10">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="Host IP" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="ModbusHostBox" Text="127.0.0.1" Width="130" />
+              </StackPanel>
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="Port" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="ModbusPortBox" Text="5020" Width="74" />
+              </StackPanel>
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="Slave ID" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="ModbusSlaveBox" Text="1" Width="62" />
+              </StackPanel>
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="Function" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <ComboBox x:Name="ModbusFuncBox" Width="195" SelectedIndex="0">
+                  <ComboBoxItem Content="FC03 — Holding (4x)" />
+                  <ComboBoxItem Content="FC04 — Input (3x)" />
+                </ComboBox>
+              </StackPanel>
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="Start" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="ModbusStartBox" Text="0" Width="64" />
+              </StackPanel>
+              <StackPanel Margin="0,0,14,4">
+                <TextBlock Text="Count" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="ModbusCountBox" Text="12" Width="64" />
+              </StackPanel>
+
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,4">
+                <Button x:Name="ToggleSimButton" Content="▶ Start Built-In Simulator" Classes="Success" Click="OnToggleSimulatorClick" />
+                <Button x:Name="ModbusPollOnceButton" Content="Poll Once" Classes="Primary" Click="OnModbusPollOnceClick" />
+                <ToggleButton x:Name="AutoPollToggle" Content="Auto-Poll (500ms)" Padding="10,6" Click="OnAutoPollToggled" />
+              </StackPanel>
+            </WrapPanel>
+          </Border>
+
+          <!-- Live 4-Endian Multi-Interpretation Grid -->
+          <DataGrid Grid.Row="1"
+                    x:Name="ModbusGrid"
+                    AutoGenerateColumns="False"
+                    IsReadOnly="True"
+                    CanUserResizeColumns="True"
+                    SelectionMode="Single"
+                    SelectionChanged="OnModbusSelectionChanged">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Offset" Binding="{Binding Offset}" Width="82" />
+              <DataGridTextColumn Header="Modicon" Binding="{Binding ModiconAddress}" Width="92" />
+              <DataGridTextColumn Header="UInt16" Binding="{Binding RawUInt16}" Width="84" />
+              <DataGridTextColumn Header="Int16" Binding="{Binding SignedInt16}" Width="80" />
+              <DataGridTextColumn Header="Hex" Binding="{Binding Hex}" Width="86" />
+              <DataGridTextColumn Header="Float32 ABCD" Binding="{Binding FloatAbcd}" Width="122" />
+              <DataGridTextColumn Header="Float32 CDAB" Binding="{Binding FloatCdab}" Width="122" />
+              <DataGridTextColumn Header="Float32 BADC" Binding="{Binding FloatBadc}" Width="122" />
+              <DataGridTextColumn Header="Float32 DCBA" Binding="{Binding FloatDcba}" Width="122" />
+              <DataGridTextColumn Header="Int32 ABCD" Binding="{Binding Int32Abcd}" Width="130" />
+              <DataGridTextColumn Header="Int32 CDAB" Binding="{Binding Int32Cdab}" Width="130" />
+              <DataGridTextColumn Header="16-Bit Binary" Binding="{Binding Binary16}" Width="*" />
+            </DataGrid.Columns>
+          </DataGrid>
+
+          <!-- 16-Bit Binary LED Strip for Selected Register -->
+          <Border Grid.Row="2" Classes="Card" Margin="0,10,0,0" Padding="12,10">
+            <Grid RowDefinitions="Auto,Auto,Auto">
+              <TextBlock Grid.Row="0"
+                         x:Name="BitInspectorTitle"
+                         Text="16-Bit Register Inspector — Select any row to inspect individual bits (MSB B15 → LSB B0)"
+                         FontSize="12.5" FontWeight="SemiBold" Foreground="#E2E8F0" Margin="0,0,0,3" />
+              <TextBlock Grid.Row="1"
+                         x:Name="SimLegendText"
+                         Text="Built-in Simulator Map: [0..1] Float32 ABCD  •  [2..3] Float32 CDAB  •  [4..5] Int32 ABCD  •  [6] Status Bitmask  •  [7] Signed Int16  •  [8..9] Float32 BADC  •  [10..11] Float32 DCBA"
+                         FontSize="11" Foreground="#64748B" Margin="0,0,0,8" />
+              <UniformGrid Grid.Row="2" x:Name="BitLedGrid" Columns="16" />
+            </Grid>
+          </Border>
+        </Grid>
+      </TabItem>
+
+      <!-- TAB 2: SIEMENS S7 LIVE TAG PROBE -->
+      <TabItem Header="Siemens S7 Tag Probe">
+        <Grid RowDefinitions="Auto,*" Margin="0,8,0,0">
+          <Border Grid.Row="0" Classes="Card" Margin="0,0,0,10">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="PLC IP Address" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="S7IpBox" Text="192.168.0.1" Width="150" />
+              </StackPanel>
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="CPU Type" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <ComboBox x:Name="S7CpuBox" Width="135" SelectedIndex="0" SelectionChanged="OnS7CpuChanged">
+                  <ComboBoxItem Content="S7-1500" />
+                  <ComboBoxItem Content="S7-1200" />
+                  <ComboBoxItem Content="S7-300" />
+                  <ComboBoxItem Content="S7-400" />
+                </ComboBox>
+              </StackPanel>
+              <StackPanel Margin="0,0,10,4">
+                <TextBlock Text="Rack" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="S7RackBox" Text="0" Width="60" />
+              </StackPanel>
+              <StackPanel Margin="0,0,14,4">
+                <TextBlock Text="Slot" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,3" />
+                <TextBox x:Name="S7SlotBox" Text="1" Width="60" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom" Margin="0,0,0,4">
+                <Button x:Name="S7PollButton" Content="Poll S7 Tags (ISO-on-TCP :102)" Classes="Primary" Click="OnS7PollClick" />
+              </StackPanel>
+            </WrapPanel>
+          </Border>
+
+          <Grid Grid.Row="1" ColumnDefinitions="310,12,*">
+            <Border Grid.Column="0" Classes="Card">
+              <Grid RowDefinitions="Auto,*">
+                <TextBlock Grid.Row="0" Text="Tag Addresses (one per line)" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="0,0,0,8" />
+                <TextBox Grid.Row="1"
+                         x:Name="S7TagsBox"
+                         AcceptsReturn="True"
+                         TextWrapping="NoWrap"
+                         FontFamily="Consolas, Cascadia Mono, monospace"
+                         FontSize="12.5"
+                         VerticalContentAlignment="Top"
+                         Text="DB10.DBX0.0&#10;DB10.DBW2&#10;DB10.DBD4&#10;DB10.DBD8&#10;DB10.DBD12&#10;MB0&#10;MW2" />
+              </Grid>
+            </Border>
+
+            <DataGrid Grid.Column="2"
+                      x:Name="S7ResultsGrid"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      CanUserResizeColumns="True">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Address" Binding="{Binding Address}" Width="140" />
+                <DataGridTextColumn Header="CLR Type" Binding="{Binding DetectedType}" Width="110" />
+                <DataGridTextColumn Header="Live Value" Binding="{Binding Value}" Width="260" />
+                <DataGridTextColumn Header="RTT (ms)" Binding="{Binding RoundTripMs}" Width="88" />
+                <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="*" />
+              </DataGrid.Columns>
+            </DataGrid>
+          </Grid>
+        </Grid>
+      </TabItem>
+
+      <!-- TAB 3: TIA PORTAL .DB OFFSET & CONFLICT ANALYZER -->
+      <TabItem Header="TIA Portal .db Offset &amp; Conflict Analyzer">
+        <Grid RowDefinitions="Auto,*" Margin="0,8,0,0">
+          <Border Grid.Row="0" Classes="Card" Margin="0,0,0,10">
+            <Grid ColumnDefinitions="*,Auto">
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0">
+                  <TextBlock Text="DB #" VerticalAlignment="Center" Foreground="#94A3B8" />
+                  <TextBox x:Name="DbNumberBox" Text="10" Width="64" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="Analyze Source" Classes="Primary" Click="OnAnalyzeDbClick" />
+                  <Button Content="Load Sample .db" Click="OnLoadSampleDbClick" Padding="10,6" />
+                  <Button Content="Open .db File..." Click="OnOpenDbFileClick" Padding="10,6" />
+                  <Button Content="Export CSV..." Classes="Success" Click="OnExportDbCsvClick" />
+                </StackPanel>
+              </WrapPanel>
+              <TextBlock Grid.Column="1"
+                         x:Name="DbSummaryText"
+                         Text="Ready"
+                         VerticalAlignment="Center"
+                         FontWeight="SemiBold"
+                         Foreground="#38BDF8" />
+            </Grid>
+          </Border>
+
+          <Grid Grid.Row="1" ColumnDefinitions="440,12,*">
+            <!-- Left: SCL .db Editor + External Overlap Validator -->
+            <Grid Grid.Column="0" RowDefinitions="*,10,180">
+              <Border Grid.Row="0" Classes="Card">
+                <Grid RowDefinitions="Auto,*">
+                  <TextBlock Grid.Row="0" Text="TIA Portal SCL Data Block Source (.db)" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="0,0,0,6" />
+                  <TextBox Grid.Row="1"
+                           x:Name="DbSourceBox"
+                           AcceptsReturn="True"
+                           TextWrapping="NoWrap"
+                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           FontSize="12"
+                           VerticalContentAlignment="Top" />
+                </Grid>
+              </Border>
+
+              <Border Grid.Row="2" Classes="Card">
+                <Grid RowDefinitions="Auto,*">
+                  <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                    <TextBlock Text="External HMI/SCADA Overlap Audit (Name;Address)" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center" />
+                    <Button Content="Check Overlaps" Click="OnCheckOverlapsClick" Padding="8,3" FontSize="11.5" />
+                  </Grid>
+                  <TextBox Grid.Row="1"
+                           x:Name="OverlapAuditBox"
+                           AcceptsReturn="True"
+                           TextWrapping="NoWrap"
+                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           FontSize="11.5"
+                           VerticalContentAlignment="Top"
+                           Text="HMI_TankLevel;DB10.DBD4&#10;HMI_StatusWord;DB10.DBW2&#10;HMI_FaultyOverlap;DB10.DBW6" />
+                </Grid>
+              </Border>
+            </Grid>
+
+            <!-- Right: Calculated Offset Table + Conflict Alert Banner -->
+            <Grid Grid.Column="2" RowDefinitions="*,Auto">
+              <DataGrid Grid.Row="0"
+                        x:Name="DbOffsetsGrid"
+                        AutoGenerateColumns="False"
+                        IsReadOnly="True"
+                        CanUserResizeColumns="True">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Symbol Path" Binding="{Binding Path}" Width="210" />
+                  <DataGridTextColumn Header="Data Type" Binding="{Binding DataType}" Width="108" />
+                  <DataGridTextColumn Header="Byte" Binding="{Binding ByteOffset}" Width="62" />
+                  <DataGridTextColumn Header="Bit" Binding="{Binding BitOffset}" Width="50" />
+                  <DataGridTextColumn Header="Len" Binding="{Binding ByteLength}" Width="54" />
+                  <DataGridTextColumn Header="S7 Address" Binding="{Binding S7Address}" Width="155" />
+                  <DataGridTextColumn Header="Comment" Binding="{Binding Comment}" Width="*" />
+                </DataGrid.Columns>
+              </DataGrid>
+
+              <Border Grid.Row="1"
+                      x:Name="ConflictBanner"
+                      IsVisible="False"
+                      Background="#450A0A"
+                      BorderBrush="#EF4444"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="10,8"
+                      Margin="0,8,0,0">
+                <TextBlock x:Name="ConflictBannerText"
+                           Foreground="#FCA5A5"
+                           FontFamily="Consolas, monospace"
+                           FontSize="12"
+                           TextWrapping="Wrap" />
+              </Border>
+            </Grid>
+          </Grid>
+        </Grid>
+      </TabItem>
+
+    </TabControl>
+
+    <!-- Bottom Status Bar -->
+    <Border Grid.Row="2" Margin="0,8,0,0" Padding="4,2">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="GlobalStatusText"
+                   Text="Ready — click 'Start Built-In Simulator' to inspect live 4-endian Modbus TCP telemetry immediately."
+                   FontSize="12"
+                   Foreground="#94A3B8" />
+        <TextBlock Grid.Column="1"
+                   Text="github.com/ihsanyamak/PlcInspector.Avalonia"
+                   FontSize="11.5"
+                   Foreground="#475569" />
+      </Grid>
+    </Border>
+
+  </Grid>
+</Window>
