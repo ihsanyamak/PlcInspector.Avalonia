@@ -15,12 +15,13 @@ During plant commissioning, integration engineers routinely lose hours guessing 
 
 ## Features
 
-- **Full Modbus TCP Commissioning (`FC01`–`FC16`) & Simultaneous 4-Endian Inspector**
-  - **Read functions:** `FC01` (Coils `0x`), `FC02` (Discrete Inputs `1x`), `FC03` (Holding Registers `4x`), and `FC04` (Input Registers `3x`) with configurable Host, Port (default `502`), Slave ID, Start offset, Count, and Poll Rate (`250 ms` / `500 ms` / `1000 ms` / `2000 ms`).
+- **Full Modbus TCP Commissioning (`FC01`–`FC16`) & Persistent `Connect / Disconnect` Session**
+  - Explicit persistent TCP **`Connect` / `Disconnect`** lifecycle (avoids socket churn on PLC connection tables) with live status badges and configurable Poll Rate (`250 ms` / `500 ms` / `1000 ms` / `2000 ms`, default Port `502`).
+  - **Read functions:** `FC01` (Coils `0x`), `FC02` (Discrete Inputs `1x`), `FC03` (Holding Registers `4x`), and `FC04` (Input Registers `3x`).
   - **Write functions:** `FC05` (Single Coil), `FC06` (Single Register — decimal, negative Int16, or `0xHex`), `FC15` (Multiple Coils), `FC16` (Multiple Registers, plus direct **`Float32`** and **`Int32`** writing in any chosen `ABCD`/`CDAB`/`BADC`/`DCBA` byte/word order).
   - Decodes every register pair side by side into **UInt16**, **Int16**, **Hex**, **Float32 (`ABCD`, `CDAB`, `BADC`, `DCBA`)**, **Int32 (`ABCD`, `CDAB`)**, and **16-Bit Binary** with an interactive **16-Bit Binary LED Strip (`B15` → `B0`)**.
-- **Live Wire-Level TX/RX MBAP Hex Frame Monitor**
-  - Captures every exact transmitted (`TX`) and received (`RX`) Modbus TCP MBAP byte frame at the socket level with millisecond timestamps, operation summary, and round-trip time — including Modbus exception responses.
+- **Resizable, Copyable Industrial Diagnostic Terminal & Live MBAP Frame Sniffer**
+  - Shared bottom console across all 3 tabs with structured timestamped logs (`[HH:mm:ss.fff] [OK|WRN|ERR|TX|RX] [MODBUS|S7|TIA-DB]`), actionable Modbus Slave Exception (`0x01–0x0B`) & socket error decoding, severity/source filtering, native text selection (`Ctrl+C`), 1-click **`Copy All`**, **`Save .log`**, **`GridSplitter`** resize, and toggleable **`MBAP Frames (TX/RX)`** hex table.
 - **1-Click Built-In Modbus TCP Simulator (`127.0.0.1`)**
   - Spins up a real in-process `NModbus` TCP Slave on `127.0.0.1:5020` serving all 4 Modbus memory tables (`0x` Coils, `1x` Discrete Inputs, `3x` Input Registers, `4x` Holding Registers) with live multi-endian telemetry.
 - **Siemens S7 Live Tag Probe**

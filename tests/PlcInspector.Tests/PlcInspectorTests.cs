@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using PlcInspector.Core.Diagnostics;
 using PlcInspector.Core.Modbus;
 using PlcInspector.Core.Siemens;
 using PlcInspector.Core.Simulation;
@@ -182,5 +184,53 @@ public class PlcInspectorTests
         Assert.Equal((0, 1), S7LiveProbe.GetDefaultRackSlot(CpuType.S71200));
         Assert.Equal((0, 2), S7LiveProbe.GetDefaultRackSlot(CpuType.S7300));
         Assert.Equal((0, 2), S7LiveProbe.GetDefaultRackSlot(CpuType.S7400));
+    }
+
+    [Fact]
+    public async Task ModbusTcpSession_SupportsPersistentConnectPollWriteAndExplicitDisconnect()
+    {
+        await using var sim = new EmbeddedModbusSimulator();
+        sim.Start(port: 0, slaveId: 1, enableAutoTelemetry: false);
+
+        using var session = new ModbusTcpSession();
+        Assert.False(session.IsConnected);
+
+        await session.ConnectAsync("127.0.0.1", sim.BoundPort);
+        Assert.True(session.IsConnected);
+        Assert.Equal($"127.0.0.1:{sim.BoundPort}", session.Endpoint);
+
+        var wr = await session.WriteFloat32Async(1, 0, 55.25f, EndianOrder.Cdab);
+        Assert.True(wr.Frame.IsSuccess);
+
+        var rd = await session.PollAsync(1, ModbusReadFunction.ReadHoldingRegistersFc03, 0, 2);
+        Assert.Equal("55.25", rd.Rows[0].FloatCdab);
+        Assert.True(session.IsConnected);
+
+        session.Disconnect();
+        Assert.False(session.IsConnected);
+        Assert.Equal("Disconnected", session.Endpoint);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.PollAsync(1, ModbusReadFunction.ReadHoldingRegistersFc03, 0, 2));
+    }
+
+    [Fact]
+    public void DiagnosticLogBuffer_FiltersBySeverityAndSource_AndFormatsSocketErrors()
+    {
+        var buf = new DiagnosticLogBuffer(maxEntries: 50);
+        buf.Append(DiagnosticSeverity.Ok, "MODBUS", "FC03 OK");
+        buf.Append(DiagnosticSeverity.Tx, "MODBUS", "00 01 00 00 00 06 01 03 00 00 00 02");
+        buf.Append(DiagnosticSeverity.Error, "S7", "ISO connect timeout");
+
+        Assert.Equal(1, buf.OkCount);
+        Assert.Equal(1, buf.ErrorCount);
+        Assert.Contains("[OK ] [MODBUS]", buf.RenderText("ALL"));
+        Assert.DoesNotContain("[OK ]", buf.RenderText("ERRORS"));
+        Assert.Contains("[ERR] [S7    ]", buf.RenderText("ERRORS"));
+        Assert.Contains("[TX ] [MODBUS]", buf.RenderText("TXRX"));
+
+        var refused = new SocketException((int)SocketError.ConnectionRefused);
+        string formatted = DiagnosticErrorFormatter.FormatModbusError(refused, "127.0.0.1", 502, 0);
+        Assert.Contains("TCP Connection Refused", formatted);
     }
 }

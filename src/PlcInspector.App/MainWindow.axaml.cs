@@ -14,6 +14,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using PlcInspector.Core.Diagnostics;
 using PlcInspector.Core.Modbus;
 using PlcInspector.Core.Siemens;
 using PlcInspector.Core.Simulation;
@@ -23,13 +24,18 @@ namespace PlcInspector.App;
 
 public partial class MainWindow : Window
 {
-    private const int MaxFrameHistory = 80;
+    private const int MaxFrameHistory = 100;
     private readonly EmbeddedModbusSimulator _simulator = new();
+    private readonly ModbusTcpSession _modbusSession = new();
+    private readonly S7LiveSession _s7Session = new();
+    private readonly DiagnosticLogBuffer _logBuffer = new(maxEntries: 500);
     private readonly DispatcherTimer _pollTimer;
     private readonly List<Border> _bitLedBorders = [];
     private readonly List<TextBlock> _bitLedValues = [];
     private readonly ObservableCollection<ModbusFrameCapture> _frameLog = [];
+
     private bool _isPolling;
+    private bool _terminalVisible = true;
     private string _portBeforeSim = "502";
     private DbAnalysisReport? _lastDbReport;
 
@@ -42,6 +48,8 @@ public partial class MainWindow : Window
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _pollTimer.Tick += async (_, _) => await PollModbusOnceAsync();
 
+        Log(DiagnosticSeverity.Info, "APP", "PlcInspector initialized — default Modbus TCP target 127.0.0.1:502 (FC01–FC16 ready).");
+
         // Preload sample TIA Portal .db so Tab 3 is useful immediately on launch
         DbSourceBox.Text = TiaDbAnalyzer.SampleProcessDbSource;
         RunDbAnalysis();
@@ -50,6 +58,8 @@ public partial class MainWindow : Window
         Closing += async (_, _) =>
         {
             _pollTimer.Stop();
+            _modbusSession.Dispose();
+            _s7Session.Dispose();
             await _simulator.StopAsync();
         };
     }
@@ -63,17 +73,17 @@ public partial class MainWindow : Window
         {
             StartSimulatorInternal();
             await Task.Delay(250);
+            await EnsureModbusConnectedAsync("127.0.0.1", _simulator.BoundPort);
 
-            // Showcase real FC05 coil write, FC16 Float32 CDAB write, and FC03 poll in TX/RX monitor
-            var w1 = await ModbusLiveInspector.WriteSingleCoilAsync("127.0.0.1", _simulator.BoundPort, 1, 1, true);
-            AppendFrame(w1.Frame);
+            // Showcase real persistent session: FC05 coil write, FC16 Float32 CDAB write, and FC03 poll
+            var w1 = await _modbusSession.WriteSingleCoilAsync(1, 1, true);
+            RecordModbusFrame(w1.Frame, "MODBUS");
 
-            var w2 = await ModbusLiveInspector.WriteFloat32Async("127.0.0.1", _simulator.BoundPort, 1, 12, 84.50f, EndianOrder.Cdab);
-            AppendFrame(w2.Frame);
+            var w2 = await _modbusSession.WriteFloat32Async(1, 12, 84.50f, EndianOrder.Cdab);
+            RecordModbusFrame(w2.Frame, "MODBUS");
 
             await PollModbusOnceAsync();
 
-            // Select HR 6 (Status Bitmask) so the 16-bit LED strip lights up vibrantly
             if (ModbusGrid.ItemsSource is IReadOnlyList<RegisterInspectionRow> rows && rows.Count > 6)
             {
                 ModbusGrid.SelectedIndex = 6;
@@ -86,6 +96,7 @@ public partial class MainWindow : Window
         finally
         {
             _pollTimer.Stop();
+            _modbusSession.Disconnect();
             await _simulator.StopAsync();
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 desktop.Shutdown();
@@ -102,6 +113,212 @@ public partial class MainWindow : Window
         using var rtb = new RenderTargetBitmap(pixelSize, new Vector(96, 96));
         rtb.Render(this);
         rtb.Save(outputPath);
+    }
+
+    private void Log(DiagnosticSeverity severity, string source, string message)
+    {
+        _logBuffer.Append(severity, source, message);
+        RefreshTerminalView();
+    }
+
+    private void RecordModbusFrame(ModbusFrameCapture frame, string source)
+    {
+        _frameLog.Insert(0, frame);
+        while (_frameLog.Count > MaxFrameHistory)
+            _frameLog.RemoveAt(_frameLog.Count - 1);
+
+        _logBuffer.Append(
+            frame.IsSuccess ? DiagnosticSeverity.Ok : DiagnosticSeverity.Error,
+            source,
+            $"{frame.Operation} — {frame.Summary} ({frame.RoundTripMs} ms)");
+
+        if (frame.TxHex != "—")
+            _logBuffer.Append(DiagnosticSeverity.Tx, source, frame.TxHex);
+        if (frame.RxHex != "—")
+            _logBuffer.Append(DiagnosticSeverity.Rx, source, frame.RxHex);
+
+        RefreshTerminalView();
+    }
+
+    private string ActiveTerminalFilter() => TerminalFilterBox?.SelectedIndex switch
+    {
+        1 => "ERRORS",
+        2 => "TXRX",
+        3 => "MODBUS",
+        4 => "S7",
+        5 => "TIA-DB",
+        _ => "ALL"
+    };
+
+    private void RefreshTerminalView()
+    {
+        if (DiagnosticTerminalBox is null) return;
+
+        TermOkBadge.Text = $"OK: {_logBuffer.OkCount}";
+        TermWarnBadge.Text = $"WRN: {_logBuffer.WarnCount}";
+        TermErrBadge.Text = $"ERR: {_logBuffer.ErrorCount}";
+
+        var text = _logBuffer.RenderText(ActiveTerminalFilter());
+        DiagnosticTerminalBox.Text = text;
+        if (AutoScrollToggle?.IsChecked == true && text.Length > 0)
+            DiagnosticTerminalBox.CaretIndex = text.Length;
+    }
+
+    private void OnTerminalFilterChanged(object? sender, SelectionChangedEventArgs e) => RefreshTerminalView();
+
+    private void OnFilterErrorsQuickClick(object? sender, RoutedEventArgs e)
+    {
+        TerminalFilterBox.SelectedIndex = TerminalFilterBox.SelectedIndex == 1 ? 0 : 1;
+        ShowTerminalSubView(showTerminal: true);
+        RefreshTerminalView();
+    }
+
+    private void OnShowTerminalViewClick(object? sender, RoutedEventArgs e) => ShowTerminalSubView(true);
+    private void OnShowFramesViewClick(object? sender, RoutedEventArgs e) => ShowTerminalSubView(false);
+
+    private void ShowTerminalSubView(bool showTerminal)
+    {
+        DiagnosticTerminalBox.IsVisible = showTerminal;
+        FrameLogGrid.IsVisible = !showTerminal;
+
+        ShowTerminalViewBtn.Background = new SolidColorBrush(Color.Parse(showTerminal ? "#0C4A6E" : "#1E293B"));
+        ShowTerminalViewBtn.Foreground = new SolidColorBrush(Color.Parse(showTerminal ? "#38BDF8" : "#94A3B8"));
+        ShowFramesViewBtn.Background = new SolidColorBrush(Color.Parse(!showTerminal ? "#0C4A6E" : "#1E293B"));
+        ShowFramesViewBtn.Foreground = new SolidColorBrush(Color.Parse(!showTerminal ? "#38BDF8" : "#94A3B8"));
+    }
+
+    private async void OnCopyTerminalClick(object? sender, RoutedEventArgs e)
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null) return;
+
+        string payload = DiagnosticTerminalBox.IsVisible
+            ? (DiagnosticTerminalBox.Text ?? string.Empty)
+            : string.Join(Environment.NewLine, _frameLog.Select(f => $"[{f.TimestampLocal}] {f.Operation} ({f.RoundTripMs}ms) | TX: {f.TxHex} | RX: {f.RxHex} | {f.Summary}"));
+
+        await clipboard.SetTextAsync(payload);
+        CopyTerminalBtn.Content = "✓ Copied";
+        await Task.Delay(1200);
+        CopyTerminalBtn.Content = "Copy All";
+    }
+
+    private async void OnSaveLogClick(object? sender, RoutedEventArgs e)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save Industrial Diagnostic Terminal Log",
+            SuggestedFileName = $"PlcInspector_{DateTime.Now:yyyyMMdd_HHmmss}.log",
+            DefaultExtension = "log"
+        });
+        if (file is null) return;
+
+        await using var stream = await file.OpenWriteAsync();
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(_logBuffer.RenderText("ALL"));
+        Log(DiagnosticSeverity.Info, "APP", $"Diagnostic log exported to {file.Name}.");
+    }
+
+    private void OnClearTerminalClick(object? sender, RoutedEventArgs e)
+    {
+        _logBuffer.Clear();
+        _frameLog.Clear();
+        RefreshTerminalView();
+    }
+
+    private void OnToggleTerminalVisibilityClick(object? sender, RoutedEventArgs e)
+    {
+        _terminalVisible = !_terminalVisible;
+        TerminalDockBorder.IsVisible = _terminalVisible;
+        TerminalSplitter.IsVisible = _terminalVisible;
+        RestoreTerminalBtn.IsVisible = !_terminalVisible;
+        RootGrid.RowDefinitions[2].Height = _terminalVisible ? new GridLength(5) : new GridLength(0);
+        RootGrid.RowDefinitions[3].Height = _terminalVisible ? new GridLength(190) : new GridLength(0);
+    }
+
+    private void UpdateModbusConnectionUi()
+    {
+        bool connected = _modbusSession.IsConnected;
+        ModbusConnectButton.Content = connected ? "Disconnect" : "Connect";
+        ModbusConnectButton.Classes.Remove(connected ? "Primary" : "Danger");
+        if (!ModbusConnectButton.Classes.Contains(connected ? "Danger" : "Primary"))
+            ModbusConnectButton.Classes.Add(connected ? "Danger" : "Primary");
+
+        ModbusConnBadge.Background = new SolidColorBrush(Color.Parse(connected ? "#064E3B" : "#1E293B"));
+        ModbusConnBadge.BorderBrush = new SolidColorBrush(Color.Parse(connected ? "#10B981" : "#334155"));
+        ModbusConnText.Text = connected ? $"● MODBUS: {_modbusSession.Endpoint}" : "○ MODBUS: DISCONNECTED";
+        ModbusConnText.Foreground = new SolidColorBrush(Color.Parse(connected ? "#34D399" : "#94A3B8"));
+
+        if (!connected)
+            RttStatusText.Text = "RTT: —";
+    }
+
+    private void UpdateS7ConnectionUi()
+    {
+        bool connected = _s7Session.IsConnected;
+        S7ConnectButton.Content = connected ? "Disconnect S7" : "Connect S7";
+        S7ConnectButton.Classes.Remove(connected ? "Primary" : "Danger");
+        if (!S7ConnectButton.Classes.Contains(connected ? "Danger" : "Primary"))
+            S7ConnectButton.Classes.Add(connected ? "Danger" : "Primary");
+
+        S7ConnBadge.Background = new SolidColorBrush(Color.Parse(connected ? "#064E3B" : "#1E293B"));
+        S7ConnBadge.BorderBrush = new SolidColorBrush(Color.Parse(connected ? "#10B981" : "#334155"));
+        S7ConnText.Text = connected ? $"● S7: {_s7Session.Endpoint}" : "○ S7: DISCONNECTED";
+        S7ConnText.Foreground = new SolidColorBrush(Color.Parse(connected ? "#34D399" : "#94A3B8"));
+    }
+
+    private async Task<bool> EnsureModbusConnectedAsync(string host, int port)
+    {
+        if (_modbusSession.IsConnected &&
+            string.Equals(_modbusSession.Host, host, StringComparison.OrdinalIgnoreCase) &&
+            _modbusSession.Port == port)
+        {
+            return true;
+        }
+
+        try
+        {
+            Log(DiagnosticSeverity.Info, "MODBUS", $"Opening TCP session to {host}:{port}...");
+            await _modbusSession.ConnectAsync(host, port);
+            UpdateModbusConnectionUi();
+            Log(DiagnosticSeverity.Ok, "MODBUS", $"Connected to {host}:{port} (persistent TCP session established).");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            UpdateModbusConnectionUi();
+            RttStatusText.Text = "RTT: ERR";
+            ushort start = ushort.TryParse(ModbusStartBox.Text, out var st) ? st : (ushort)0;
+            Log(DiagnosticSeverity.Error, "MODBUS", DiagnosticErrorFormatter.FormatModbusError(ex, host, port, start));
+            return false;
+        }
+    }
+
+    private async void OnModbusConnectToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (_modbusSession.IsConnected)
+        {
+            string prev = _modbusSession.Endpoint;
+            _pollTimer.Stop();
+            AutoPollToggle.IsChecked = false;
+            _modbusSession.Disconnect();
+            UpdateModbusConnectionUi();
+            Log(DiagnosticSeverity.Info, "MODBUS", $"Disconnected cleanly from {prev}.");
+        }
+        else
+        {
+            string host = (ModbusHostBox.Text ?? "127.0.0.1").Trim();
+            int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 502;
+            ModbusConnectButton.IsEnabled = false;
+            try
+            {
+                if (await EnsureModbusConnectedAsync(host, port))
+                    await PollModbusOnceAsync();
+            }
+            finally
+            {
+                ModbusConnectButton.IsEnabled = true;
+            }
+        }
     }
 
     private void BuildBitLedStrip()
@@ -169,20 +386,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AppendFrame(ModbusFrameCapture frame)
-    {
-        _frameLog.Insert(0, frame);
-        while (_frameLog.Count > MaxFrameHistory)
-            _frameLog.RemoveAt(_frameLog.Count - 1);
-        FrameCountText.Text = $"{_frameLog.Count} frames";
-    }
-
-    private void OnClearFramesClick(object? sender, RoutedEventArgs e)
-    {
-        _frameLog.Clear();
-        FrameCountText.Text = "0 frames";
-    }
-
     private void OnPollRateChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_pollTimer is null || PollRateBox is null) return;
@@ -222,15 +425,20 @@ public partial class MainWindow : Window
         {
             _pollTimer.Stop();
             AutoPollToggle.IsChecked = false;
+            if (_modbusSession.IsConnected && _modbusSession.Port == _simulator.BoundPort)
+            {
+                _modbusSession.Disconnect();
+                UpdateModbusConnectionUi();
+            }
             await _simulator.StopAsync();
             ModbusPortBox.Text = _portBeforeSim;
-            ToggleSimButton.Content = "▶ Start Simulator";
+            ToggleSimButton.Content = "▶ Simulator";
             ToggleSimButton.Classes.Remove("Danger");
             ToggleSimButton.Classes.Add("Success");
             SimStatusBadge.Background = new SolidColorBrush(Color.Parse("#1E293B"));
-            SimStatusText.Text = "SIMULATOR: STOPPED";
+            SimStatusText.Text = "SIMULATOR: OFF";
             SimStatusText.Foreground = new SolidColorBrush(Color.Parse("#94A3B8"));
-            GlobalStatusText.Text = $"Built-in simulator stopped (Port restored to {_portBeforeSim}).";
+            Log(DiagnosticSeverity.Info, "SIM", $"Built-in Modbus TCP simulator stopped (Port restored to {_portBeforeSim}).");
         }
         else
         {
@@ -258,13 +466,13 @@ public partial class MainWindow : Window
         ModbusHostBox.Text = "127.0.0.1";
         ModbusPortBox.Text = _simulator.BoundPort.ToString(CultureInfo.InvariantCulture);
 
-        ToggleSimButton.Content = "■ Stop Simulator";
+        ToggleSimButton.Content = "■ Stop Sim";
         ToggleSimButton.Classes.Remove("Success");
         ToggleSimButton.Classes.Add("Danger");
         SimStatusBadge.Background = new SolidColorBrush(Color.Parse("#064E3B"));
-        SimStatusText.Text = $"● SIMULATOR LIVE 127.0.0.1:{_simulator.BoundPort}";
+        SimStatusText.Text = $"● SIM :{_simulator.BoundPort}";
         SimStatusText.Foreground = new SolidColorBrush(Color.Parse("#34D399"));
-        GlobalStatusText.Text = $"Built-in NModbus TCP slave active on 127.0.0.1:{_simulator.BoundPort} (Slave ID {slave}, FC01–FC16 ready).";
+        Log(DiagnosticSeverity.Ok, "SIM", $"Built-in NModbus TCP slave listening on 127.0.0.1:{_simulator.BoundPort} (Slave {slave}, FC01–FC16).");
     }
 
     private async void OnModbusPollOnceClick(object? sender, RoutedEventArgs e) => await PollModbusOnceAsync();
@@ -272,9 +480,15 @@ public partial class MainWindow : Window
     private void OnAutoPollToggled(object? sender, RoutedEventArgs e)
     {
         if (AutoPollToggle.IsChecked == true)
+        {
+            Log(DiagnosticSeverity.Info, "MODBUS", $"Auto-Poll started ({_pollTimer.Interval.TotalMilliseconds:F0} ms interval).");
             _pollTimer.Start();
+        }
         else
+        {
             _pollTimer.Stop();
+            Log(DiagnosticSeverity.Info, "MODBUS", "Auto-Poll paused.");
+        }
     }
 
     private ModbusReadFunction SelectedReadFunction() => ModbusFuncBox.SelectedIndex switch
@@ -298,20 +512,24 @@ public partial class MainWindow : Window
     {
         if (_isPolling) return;
         _isPolling = true;
+        string host = (ModbusHostBox.Text ?? "127.0.0.1").Trim();
+        int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 502;
+        ushort start = ushort.TryParse(ModbusStartBox.Text, out var st) ? st : (ushort)0;
+
         try
         {
-            string host = (ModbusHostBox.Text ?? "127.0.0.1").Trim();
-            int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 502;
             byte slave = byte.TryParse(ModbusSlaveBox.Text, out var s) ? s : (byte)1;
-            ushort start = ushort.TryParse(ModbusStartBox.Text, out var st) ? st : (ushort)0;
             ushort count = ushort.TryParse(ModbusCountBox.Text, out var cnt) ? cnt : (ushort)12;
             var func = SelectedReadFunction();
 
+            if (!await EnsureModbusConnectedAsync(host, port))
+                return;
+
             int prevSelected = ModbusGrid.SelectedIndex;
-            var result = await ModbusLiveInspector.PollAsync(host, port, slave, func, start, count);
+            var result = await _modbusSession.PollAsync(slave, func, start, count);
 
             ModbusGrid.ItemsSource = result.Rows;
-            AppendFrame(result.Frame);
+            RecordModbusFrame(result.Frame, "MODBUS");
 
             if (prevSelected >= 0 && prevSelected < result.Rows.Count)
             {
@@ -325,21 +543,21 @@ public partial class MainWindow : Window
             }
 
             RttStatusText.Text = $"RTT: {result.RoundTripMs} ms";
-            GlobalStatusText.Text = $"{result.Frame.Operation} OK from {host}:{port} (Slave {slave}) at {result.TimestampUtc.ToLocalTime():HH:mm:ss}.";
         }
         catch (ModbusOperationException mox)
         {
-            AppendFrame(mox.Frame);
+            UpdateModbusConnectionUi();
+            _frameLog.Insert(0, mox.Frame);
             RttStatusText.Text = "RTT: ERR";
-            string hint = ushort.TryParse(ModbusStartBox.Text, out var st) && st >= 10001
-                ? " (Hint: Modbus PDU offsets are 0-based — try Start = 0 for Modicon 40001/30001/10001)"
-                : string.Empty;
-            GlobalStatusText.Text = $"Modbus poll failed: {mox.Message}{hint}";
+            Log(DiagnosticSeverity.Error, "MODBUS", DiagnosticErrorFormatter.FormatModbusError(mox, host, port, start));
+            if (mox.Frame.TxHex != "—") Log(DiagnosticSeverity.Tx, "MODBUS", mox.Frame.TxHex);
+            if (mox.Frame.RxHex != "—") Log(DiagnosticSeverity.Rx, "MODBUS", mox.Frame.RxHex);
         }
         catch (Exception ex)
         {
+            UpdateModbusConnectionUi();
             RttStatusText.Text = "RTT: ERR";
-            GlobalStatusText.Text = $"Modbus poll failed: {ex.Message}";
+            Log(DiagnosticSeverity.Error, "MODBUS", DiagnosticErrorFormatter.FormatModbusError(ex, host, port, start));
         }
         finally
         {
@@ -350,43 +568,47 @@ public partial class MainWindow : Window
     private async void OnModbusWriteClick(object? sender, RoutedEventArgs e)
     {
         ModbusWriteButton.IsEnabled = false;
+        string host = (ModbusHostBox.Text ?? "127.0.0.1").Trim();
+        int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 502;
+        ushort addr = ushort.TryParse(WriteAddrBox.Text, out var a) ? a : (ushort)0;
+
         try
         {
-            string host = (ModbusHostBox.Text ?? "127.0.0.1").Trim();
-            int port = int.TryParse(ModbusPortBox.Text, out var p) ? p : 502;
             byte slave = byte.TryParse(ModbusSlaveBox.Text, out var s) ? s : (byte)1;
-            ushort addr = ushort.TryParse(WriteAddrBox.Text, out var a) ? a : (ushort)0;
             string rawVal = (WriteValueBox.Text ?? string.Empty).Trim();
+
+            if (!await EnsureModbusConnectedAsync(host, port))
+                return;
 
             ModbusWriteResult res = WriteFuncBox.SelectedIndex switch
             {
-                0 => await ModbusLiveInspector.WriteSingleCoilAsync(host, port, slave, addr, ParseBoolToken(rawVal)),
-                1 => await ModbusLiveInspector.WriteSingleRegisterAsync(host, port, slave, addr, ParseUShortToken(rawVal)),
-                2 => await ModbusLiveInspector.WriteMultipleCoilsAsync(host, port, slave, addr, ParseBoolList(rawVal)),
-                3 => await ModbusLiveInspector.WriteMultipleRegistersAsync(host, port, slave, addr, ParseUShortList(rawVal)),
-                4 => await ModbusLiveInspector.WriteFloat32Async(host, port, slave, addr,
+                0 => await _modbusSession.WriteSingleCoilAsync(slave, addr, ParseBoolToken(rawVal)),
+                1 => await _modbusSession.WriteSingleRegisterAsync(slave, addr, ParseUShortToken(rawVal)),
+                2 => await _modbusSession.WriteMultipleCoilsAsync(slave, addr, ParseBoolList(rawVal)),
+                3 => await _modbusSession.WriteMultipleRegistersAsync(slave, addr, ParseUShortList(rawVal)),
+                4 => await _modbusSession.WriteFloat32Async(slave, addr,
                         float.Parse(rawVal, CultureInfo.InvariantCulture), SelectedWriteEndian()),
-                5 => await ModbusLiveInspector.WriteInt32Async(host, port, slave, addr,
+                5 => await _modbusSession.WriteInt32Async(slave, addr,
                         int.Parse(rawVal, CultureInfo.InvariantCulture), SelectedWriteEndian()),
                 _ => throw new InvalidOperationException("Unsupported write function.")
             };
 
-            AppendFrame(res.Frame);
+            RecordModbusFrame(res.Frame, "MODBUS");
             RttStatusText.Text = $"RTT: {res.RoundTripMs} ms";
-            GlobalStatusText.Text = $"Write succeeded: {res.Operation} ({res.RoundTripMs} ms).";
-
-            // Refresh table immediately so the written value is visible right away
             await PollModbusOnceAsync();
         }
         catch (ModbusOperationException mox)
         {
-            AppendFrame(mox.Frame);
+            UpdateModbusConnectionUi();
+            _frameLog.Insert(0, mox.Frame);
             RttStatusText.Text = "RTT: ERR";
-            GlobalStatusText.Text = $"Modbus write failed: {mox.Message}";
+            Log(DiagnosticSeverity.Error, "MODBUS", DiagnosticErrorFormatter.FormatModbusError(mox, host, port, addr));
+            if (mox.Frame.TxHex != "—") Log(DiagnosticSeverity.Tx, "MODBUS", mox.Frame.TxHex);
+            if (mox.Frame.RxHex != "—") Log(DiagnosticSeverity.Rx, "MODBUS", mox.Frame.RxHex);
         }
         catch (Exception ex)
         {
-            GlobalStatusText.Text = $"Write input/execution error: {ex.Message}";
+            Log(DiagnosticSeverity.Warn, "MODBUS", $"Write input validation error: {ex.Message}");
         }
         finally
         {
@@ -451,25 +673,71 @@ public partial class MainWindow : Window
         _ => CpuType.S71500
     };
 
-    private async void OnS7PollClick(object? sender, RoutedEventArgs e)
+    private async void OnS7ConnectToggleClick(object? sender, RoutedEventArgs e)
     {
-        S7PollButton.IsEnabled = false;
+        if (_s7Session.IsConnected)
+        {
+            string prev = _s7Session.Endpoint;
+            _s7Session.Disconnect();
+            UpdateS7ConnectionUi();
+            Log(DiagnosticSeverity.Info, "S7", $"Disconnected cleanly from Siemens S7 PLC {prev}.");
+            return;
+        }
+
+        S7ConnectButton.IsEnabled = false;
+        string ip = (S7IpBox.Text ?? "192.168.0.1").Trim();
+        short rack = short.TryParse(S7RackBox.Text, out var r) ? r : (short)0;
+        short slot = short.TryParse(S7SlotBox.Text, out var sl) ? sl : (short)1;
         try
         {
-            string ip = (S7IpBox.Text ?? "192.168.0.1").Trim();
-            short rack = short.TryParse(S7RackBox.Text, out var r) ? r : (short)0;
-            short slot = short.TryParse(S7SlotBox.Text, out var sl) ? sl : (short)1;
-            var tags = (S7TagsBox.Text ?? string.Empty)
-                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-            GlobalStatusText.Text = $"Connecting to Siemens {SelectedCpuType()} at {ip} (Rack {rack}, Slot {slot})...";
-            var results = await S7LiveProbe.PollTagsAsync(SelectedCpuType(), ip, rack, slot, tags);
-            S7ResultsGrid.ItemsSource = results;
-            GlobalStatusText.Text = $"Siemens S7 poll complete ({results.Count} tags queried from {ip}).";
+            Log(DiagnosticSeverity.Info, "S7", $"Connecting to {SelectedCpuType()} at {ip}:102 (Rack {rack}, Slot {slot})...");
+            await _s7Session.ConnectAsync(SelectedCpuType(), ip, rack, slot);
+            UpdateS7ConnectionUi();
+            Log(DiagnosticSeverity.Ok, "S7", $"Connected to {SelectedCpuType()} at {_s7Session.Endpoint}.");
         }
         catch (Exception ex)
         {
-            GlobalStatusText.Text = $"S7 connection error: {ex.Message}";
+            UpdateS7ConnectionUi();
+            Log(DiagnosticSeverity.Error, "S7", $"S7 ISO-on-TCP connect failed ({ip} R{rack}/S{slot}): {ex.Message}");
+        }
+        finally
+        {
+            S7ConnectButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnS7PollClick(object? sender, RoutedEventArgs e)
+    {
+        S7PollButton.IsEnabled = false;
+        string ip = (S7IpBox.Text ?? "192.168.0.1").Trim();
+        short rack = short.TryParse(S7RackBox.Text, out var r) ? r : (short)0;
+        short slot = short.TryParse(S7SlotBox.Text, out var sl) ? sl : (short)1;
+        try
+        {
+            if (!_s7Session.IsConnected)
+            {
+                await _s7Session.ConnectAsync(SelectedCpuType(), ip, rack, slot);
+                UpdateS7ConnectionUi();
+                Log(DiagnosticSeverity.Ok, "S7", $"Connected to {SelectedCpuType()} at {_s7Session.Endpoint}.");
+            }
+
+            var tags = (S7TagsBox.Text ?? string.Empty)
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            var results = await _s7Session.PollTagsAsync(tags);
+            S7ResultsGrid.ItemsSource = results;
+            int errCnt = results.Count(x => x.Status != "OK");
+            if (errCnt > 0)
+            {
+                foreach (var failed in results.Where(x => x.Status != "OK"))
+                    Log(DiagnosticSeverity.Warn, "S7", $"Tag {failed.Address} failed: {failed.Status}");
+            }
+            Log(DiagnosticSeverity.Ok, "S7", $"Polled {results.Count} tags from {_s7Session.Endpoint} ({results.Count - errCnt} OK, {errCnt} errors).");
+        }
+        catch (Exception ex)
+        {
+            UpdateS7ConnectionUi();
+            Log(DiagnosticSeverity.Error, "S7", $"S7 poll failed ({ip}): {ex.Message}");
             S7ResultsGrid.ItemsSource = new[]
             {
                 new S7TagProbeResult("Connection", "—", "—", ex.Message, 0)
@@ -505,6 +773,7 @@ public partial class MainWindow : Window
         await using var stream = await files[0].OpenReadAsync();
         using var reader = new StreamReader(stream);
         DbSourceBox.Text = await reader.ReadToEndAsync();
+        Log(DiagnosticSeverity.Info, "TIA-DB", $"Loaded .db source file: {files[0].Name}");
         RunDbAnalysis();
     }
 
@@ -524,7 +793,7 @@ public partial class MainWindow : Window
         await using var stream = await file.OpenWriteAsync();
         await using var writer = new StreamWriter(stream);
         await writer.WriteAsync(TiaDbAnalyzer.ExportCsv(_lastDbReport));
-        GlobalStatusText.Text = $"Exported {_lastDbReport.Fields.Count} S7 DB offsets to {file.Name}.";
+        Log(DiagnosticSeverity.Ok, "TIA-DB", $"Exported {_lastDbReport.Fields.Count} S7 DB offsets to {file.Name}.");
     }
 
     private void OnCheckOverlapsClick(object? sender, RoutedEventArgs e)
@@ -543,12 +812,13 @@ public partial class MainWindow : Window
             ConflictBanner.IsVisible = true;
             ConflictBannerText.Text = $"⚠ {conflicts.Count} ADDRESS CONFLICT(S) DETECTED:\n" +
                 string.Join('\n', conflicts.Select(c => $"  • {c.TagA} ({c.AddressA}) ↔ {c.TagB} ({c.AddressB}) — {c.Description}"));
-            GlobalStatusText.Text = $"External SCADA/HMI audit found {conflicts.Count} overlapping address(es).";
+            foreach (var c in conflicts)
+                Log(DiagnosticSeverity.Error, "TIA-DB", $"Address Overlap: {c.TagA} ({c.AddressA}) <-> {c.TagB} ({c.AddressB}) — {c.Description}");
         }
         else
         {
             ConflictBanner.IsVisible = false;
-            GlobalStatusText.Text = $"External audit passed: 0 overlaps across {pairs.Count} addresses.";
+            Log(DiagnosticSeverity.Ok, "TIA-DB", $"External SCADA/HMI overlap audit passed: 0 conflicts across {pairs.Count} tags.");
         }
     }
 
@@ -566,10 +836,12 @@ public partial class MainWindow : Window
         {
             ConflictBanner.IsVisible = true;
             ConflictBannerText.Text = string.Join('\n', report.Conflicts.Select(c => $"{c.TagA} vs {c.TagB}: {c.Description}"));
+            Log(DiagnosticSeverity.Warn, "TIA-DB", $"Analyzed {report.BlockName} (DB{report.DbNumber}): {report.Conflicts.Count} conflict(s) found.");
         }
         else
         {
             ConflictBanner.IsVisible = false;
+            Log(DiagnosticSeverity.Ok, "TIA-DB", $"Analyzed {report.BlockName} (DB{report.DbNumber}): {report.Fields.Count} fields, {report.TotalByteLength} bytes, 0 overlaps.");
         }
     }
 }

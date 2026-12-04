@@ -16,8 +16,130 @@ public sealed record S7TagProbeResult(
     long RoundTripMs);
 
 /// <summary>
-/// Live Siemens S7 ISO-on-TCP (port 102) tag prober built on <c>S7netplus</c>.
-/// Supports S7-300, S7-400, S7-1200, and S7-1500 CPUs with per-tag error isolation.
+/// Persistent Siemens S7 ISO-on-TCP (port 102) commissioning session with explicit
+/// <see cref="ConnectAsync"/> and <see cref="Disconnect"/> controls.
+/// </summary>
+public sealed class S7LiveSession : IDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private Plc? _plc;
+
+    public bool IsConnected => _plc is { IsConnected: true };
+    public string Endpoint => _plc is { IsConnected: true } ? $"{_plc.IP} (R{_plc.Rack}/S{_plc.Slot})" : "Disconnected";
+
+    public async Task ConnectAsync(CpuType cpuType, string ipAddress, short rack, short slot, int timeoutMs = 2500, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            DisconnectInternal();
+            var plc = new Plc(cpuType, ipAddress.Trim(), rack, slot)
+            {
+                ReadTimeout = timeoutMs,
+                WriteTimeout = timeoutMs
+            };
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(timeoutMs);
+
+            try
+            {
+                await plc.OpenAsync(timeoutCts.Token).ConfigureAwait(false);
+                _plc = plc;
+            }
+            catch
+            {
+                try { plc.Close(); } catch { }
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public void Disconnect()
+    {
+        _gate.Wait();
+        try
+        {
+            DisconnectInternal();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<S7TagProbeResult>> PollTagsAsync(
+        IEnumerable<string> addresses, int timeoutMs = 2500, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_plc is null || !_plc.IsConnected)
+                throw new InvalidOperationException("Not connected to Siemens S7 PLC. Click Connect S7 first.");
+
+            var list = new List<S7TagProbeResult>();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(timeoutMs);
+
+            foreach (var raw in addresses)
+            {
+                var addr = raw.Trim();
+                if (string.IsNullOrWhiteSpace(addr)) continue;
+
+                var sw = Stopwatch.StartNew();
+                try
+                {
+                    var value = await _plc.ReadAsync(addr, timeoutCts.Token).ConfigureAwait(false);
+                    sw.Stop();
+                    list.Add(new S7TagProbeResult(
+                        Address: addr,
+                        DetectedType: value?.GetType().Name ?? "null",
+                        Value: S7LiveProbe.FormatS7Value(value),
+                        Status: "OK",
+                        RoundTripMs: sw.ElapsedMilliseconds));
+                }
+                catch (Exception ex)
+                {
+                    sw.Stop();
+                    list.Add(new S7TagProbeResult(
+                        Address: addr,
+                        DetectedType: "—",
+                        Value: "—",
+                        Status: ex.Message,
+                        RoundTripMs: sw.ElapsedMilliseconds));
+                }
+            }
+
+            return list;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private void DisconnectInternal()
+    {
+        if (_plc is not null)
+        {
+            try { _plc.Close(); } catch { }
+            _plc = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        DisconnectInternal();
+        _gate.Dispose();
+    }
+}
+
+/// <summary>
+/// Live Siemens S7 ISO-on-TCP (port 102) tag prober helpers built on <c>S7netplus</c>.
 /// </summary>
 public static class S7LiveProbe
 {
@@ -39,52 +161,12 @@ public static class S7LiveProbe
         int timeoutMs = 2500,
         CancellationToken cancellationToken = default)
     {
-        var list = new List<S7TagProbeResult>();
-        using var plc = new Plc(cpuType, ipAddress.Trim(), rack, slot)
-        {
-            ReadTimeout = timeoutMs,
-            WriteTimeout = timeoutMs
-        };
-
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(timeoutMs);
-
-        await plc.OpenAsync(timeoutCts.Token).ConfigureAwait(false);
-
-        foreach (var raw in addresses)
-        {
-            var addr = raw.Trim();
-            if (string.IsNullOrWhiteSpace(addr)) continue;
-
-            var sw = Stopwatch.StartNew();
-            try
-            {
-                var value = await plc.ReadAsync(addr, timeoutCts.Token).ConfigureAwait(false);
-                sw.Stop();
-                list.Add(new S7TagProbeResult(
-                    Address: addr,
-                    DetectedType: value?.GetType().Name ?? "null",
-                    Value: FormatS7Value(value),
-                    Status: "OK",
-                    RoundTripMs: sw.ElapsedMilliseconds));
-            }
-            catch (Exception ex)
-            {
-                sw.Stop();
-                list.Add(new S7TagProbeResult(
-                    Address: addr,
-                    DetectedType: "—",
-                    Value: "—",
-                    Status: ex.Message,
-                    RoundTripMs: sw.ElapsedMilliseconds));
-            }
-        }
-
-        plc.Close();
-        return list;
+        using var session = new S7LiveSession();
+        await session.ConnectAsync(cpuType, ipAddress, rack, slot, timeoutMs, cancellationToken).ConfigureAwait(false);
+        return await session.PollTagsAsync(addresses, timeoutMs, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string FormatS7Value(object? val) => val switch
+    internal static string FormatS7Value(object? val) => val switch
     {
         null => "null",
         uint u => $"{u} (0x{u:X8} | float: {BitConverter.Int32BitsToSingle(unchecked((int)u)).ToString("F2", CultureInfo.InvariantCulture)})",
