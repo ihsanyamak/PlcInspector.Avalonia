@@ -29,15 +29,18 @@ public sealed record DbAnalysisReport(
     bool IsOptimized,
     int TotalByteLength,
     IReadOnlyList<DbFieldOffset> Fields,
-    IReadOnlyList<AddressConflict> Conflicts);
+    IReadOnlyList<string> Warnings);
 
 /// <summary>
 /// Parses Siemens TIA Portal Non-Optimized SCL Data Block (<c>.db</c>) sources, calculates exact
-/// Siemens S7 byte.bit offsets (including bit packing, 2-byte word/struct/array alignment, nested
-/// <c>STRUCT</c>, and <c>Array[a..b]</c>), detects SCADA/HMI address overlaps, and exports CSV.
+/// Siemens S7 byte.bit offsets (bit packing, 2-byte word/struct/array alignment, nested <c>STRUCT</c>,
+/// <c>Array[a..b]</c>, and <c>String[N]</c>/<c>WString[N]</c>), reports unresolved UDT/unsupported
+/// declarations explicitly, detects external SCADA/HMI address overlaps, and exports CSV.
 /// </summary>
 public static partial class TiaDbAnalyzer
 {
+    private const int MaxSupportedArrayElements = 4096;
+
     public const string SampleProcessDbSource = """
 DATA_BLOCK "DB_PlantProcess"
 { S7_Optimized_Access := 'FALSE' }
@@ -72,13 +75,17 @@ END_DATA_BLOCK
         bool isOptimized = Regex.IsMatch(dbSource, @"S7_Optimized_Access\s*:=\s*'TRUE'", RegexOptions.IgnoreCase);
 
         var fields = new List<DbFieldOffset>();
+        var warnings = new List<string>();
         var scopeStack = new Stack<string>();
         int byteOffset = 0;
         int bitOffset = 0;
         bool inVar = false;
+        int skipStructDepth = 0;
+        int lineNo = 0;
 
         foreach (var rawLine in dbSource.Split('\n'))
         {
+            lineNo++;
             var line = rawLine.Trim();
             if (string.IsNullOrEmpty(line)) continue;
 
@@ -94,7 +101,6 @@ END_DATA_BLOCK
             }
             if (!inVar) continue;
 
-            // Split inline comment
             string comment = string.Empty;
             int commentIdx = line.IndexOf("//", StringComparison.Ordinal);
             if (commentIdx >= 0)
@@ -106,12 +112,23 @@ END_DATA_BLOCK
 
             if (line.StartsWith("END_STRUCT", StringComparison.OrdinalIgnoreCase))
             {
+                if (skipStructDepth > 0)
+                {
+                    skipStructDepth--;
+                    continue;
+                }
                 if (scopeStack.Count > 0) scopeStack.Pop();
                 FlushBitsAndAlignWord(ref byteOffset, ref bitOffset);
                 continue;
             }
 
-            // Strip TIA attribute braces like { ExternalAccessible := 'True' }
+            if (skipStructDepth > 0)
+            {
+                if (Regex.IsMatch(line, @":\s*Struct\b", RegexOptions.IgnoreCase))
+                    skipStructDepth++;
+                continue;
+            }
+
             line = AttributeBraceRegex().Replace(line, string.Empty).Trim();
 
             var match = VarDeclRegex().Match(line);
@@ -130,7 +147,6 @@ END_DATA_BLOCK
                 continue;
             }
 
-            // Array[lo..hi] of ElemType
             var arrMatch = ArrayTypeRegex().Match(typeSpec);
             if (arrMatch.Success)
             {
@@ -138,27 +154,52 @@ END_DATA_BLOCK
                 int hi = int.Parse(arrMatch.Groups["hi"].Value, CultureInfo.InvariantCulture);
                 string elemType = arrMatch.Groups["elem"].Value.Trim();
 
+                if (elemType.Equals("Struct", StringComparison.OrdinalIgnoreCase))
+                {
+                    warnings.Add($"Line {lineNo}: Inline 'Array of Struct' on '{fullPath}' is not expanded; subsequent offsets cannot be guaranteed.");
+                    skipStructDepth++;
+                    continue;
+                }
+
+                if (hi < lo || (hi - lo + 1) > MaxSupportedArrayElements)
+                {
+                    warnings.Add($"Line {lineNo}: Invalid or oversized array bounds [{lo}..{hi}] on '{fullPath}' (skipped).");
+                    continue;
+                }
+
                 FlushBitsAndAlignWord(ref byteOffset, ref bitOffset);
+                bool unresolved = false;
                 for (int idx = lo; idx <= hi; idx++)
                 {
-                    AddPrimitiveField(fields, $"{fullPath}[{idx}]", elemType, dbNumber, ref byteOffset, ref bitOffset, comment);
+                    if (!TryAddPrimitiveField(fields, $"{fullPath}[{idx}]", elemType, dbNumber, ref byteOffset, ref bitOffset, comment))
+                    {
+                        warnings.Add($"Line {lineNo}: Unresolved/UDT array element type '{elemType}' on '{fullPath}'; subsequent offsets require the UDT definition.");
+                        fields.Add(new DbFieldOffset(fullPath, typeSpec, byteOffset, 0, 0, "UNRESOLVED (UDT)", comment));
+                        unresolved = true;
+                        break;
+                    }
                 }
-                FlushBitsAndAlignWord(ref byteOffset, ref bitOffset);
+                if (!unresolved)
+                    FlushBitsAndAlignWord(ref byteOffset, ref bitOffset);
                 continue;
             }
 
-            AddPrimitiveField(fields, fullPath, typeSpec, dbNumber, ref byteOffset, ref bitOffset, comment);
+            if (!TryAddPrimitiveField(fields, fullPath, typeSpec, dbNumber, ref byteOffset, ref bitOffset, comment))
+            {
+                FlushBitsAndAlignWord(ref byteOffset, ref bitOffset);
+                warnings.Add($"Line {lineNo}: Unresolved/UDT type '{typeSpec}' on '{fullPath}'; subsequent offsets require the UDT definition.");
+                fields.Add(new DbFieldOffset(fullPath, typeSpec, byteOffset, 0, 0, "UNRESOLVED (UDT)", comment));
+            }
         }
 
         FlushBitsAndAlignWord(ref byteOffset, ref bitOffset);
-        var conflicts = DetectFieldOverlaps(fields);
 
-        return new DbAnalysisReport(blockName, dbNumber, isOptimized, byteOffset, fields, conflicts);
+        return new DbAnalysisReport(blockName, dbNumber, isOptimized, byteOffset, fields, warnings);
     }
 
     /// <summary>
     /// Validates an external list of S7 absolute addresses (e.g. from an HMI/SCADA tag table)
-    /// and reports every byte or bit overlap (such as <c>DB10.DBD0</c> colliding with <c>DB10.DBW2</c>).
+    /// and reports every byte or bit overlap (such as <c>DB10.DBD4</c> colliding with <c>DB10.DBW6</c>).
     /// </summary>
     public static IReadOnlyList<AddressConflict> DetectExternalTagConflicts(
         IEnumerable<(string TagName, string S7Address)> mappings)
@@ -204,7 +245,7 @@ END_DATA_BLOCK
         return sb.ToString();
     }
 
-    private static void AddPrimitiveField(
+    private static bool TryAddPrimitiveField(
         List<DbFieldOffset> fields,
         string path,
         string typeSpec,
@@ -223,10 +264,9 @@ END_DATA_BLOCK
                 bitOffset = 0;
                 byteOffset++;
             }
-            return;
+            return true;
         }
 
-        // Flush any open bool bit field before a byte or larger type
         if (bitOffset > 0)
         {
             bitOffset = 0;
@@ -237,10 +277,9 @@ END_DATA_BLOCK
         {
             fields.Add(new DbFieldOffset(path, typeSpec, byteOffset, 0, 1, $"DB{dbNumber}.DBB{byteOffset}", comment));
             byteOffset += 1;
-            return;
+            return true;
         }
 
-        // 2-byte boundary alignment for all >= 2-byte types in Siemens Non-Optimized DBs
         if (byteOffset % 2 != 0) byteOffset++;
 
         var strMatch = StringTypeRegex().Match(typeSpec);
@@ -254,32 +293,29 @@ END_DATA_BLOCK
             fields.Add(new DbFieldOffset(path, typeSpec, byteOffset, 0, totalBytes, $"DB{dbNumber}.DBB{byteOffset}..{byteOffset + totalBytes - 1}", comment));
             byteOffset += totalBytes;
             if (byteOffset % 2 != 0) byteOffset++;
-            return;
+            return true;
         }
 
-        var (byteLen, prefix) = lower switch
+        (int ByteLen, string Prefix)? known = lower switch
         {
-            "int" or "uint" or "word" or "s5time" or "date" => (2, "DBW"),
+            "int" or "uint" or "word" or "wchar" or "s5time" or "date" => (2, "DBW"),
             "dint" or "udint" or "dword" or "real" or "time" or "tod" or "time_of_day" => (4, "DBD"),
-            "lreal" or "lint" or "ulint" or "lword" or "ltime" or "date_and_time" or "dt" => (8, "DBB"),
+            "lreal" or "lint" or "ulint" or "lword" or "ltime" or "date_and_time" or "dt" or "ltod" => (8, "DBB"),
             "dtl" => (12, "DBB"),
-            _ => (2, "DBW")
+            _ => null
         };
 
+        if (known is null)
+            return false;
+
+        var (byteLen, prefix) = known.Value;
         string s7Addr = byteLen <= 4
             ? $"DB{dbNumber}.{prefix}{byteOffset}"
             : $"DB{dbNumber}.DBB{byteOffset}..{byteOffset + byteLen - 1}";
 
         fields.Add(new DbFieldOffset(path, typeSpec, byteOffset, 0, byteLen, s7Addr, comment));
         byteOffset += byteLen;
-    }
-
-    private static IReadOnlyList<AddressConflict> DetectFieldOverlaps(List<DbFieldOffset> fields)
-    {
-        var mappings = fields
-            .Where(f => !f.S7Address.Contains("..", StringComparison.Ordinal))
-            .Select(f => (f.Path, f.S7Address));
-        return DetectExternalTagConflicts(mappings);
+        return true;
     }
 
     private static bool TryParseS7Address(string raw, out int db, out int startBit, out int bitLen)

@@ -2,11 +2,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcInspector.Core", "src\PlcInspector.Core\PlcInspector.Core.csproj", "{9B000001-0001-4000-8000-000000000001}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcInspector.Core", "src\PlcInspector.Core\PlcInspector.Core.csproj", "{2EF92381-E966-4470-922B-312E0B96404E}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcInspector.App", "src\PlcInspector.App\PlcInspector.App.csproj", "{9B000001-0002-4000-8000-000000000002}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcInspector.App", "src\PlcInspector.App\PlcInspector.App.csproj", "{82640EBA-B176-41C0-B37B-230BC1C5190D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcInspector.Tests", "tests\PlcInspector.Tests\PlcInspector.Tests.csproj", "{9B000001-0003-4000-8000-000000000003}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlcInspector.Tests", "tests\PlcInspector.Tests\PlcInspector.Tests.csproj", "{F2897AC3-8DA7-4B27-B5A0-463B419AAEC3}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -14,17 +14,17 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{9B000001-0001-4000-8000-000000000001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{9B000001-0001-4000-8000-000000000001}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{9B000001-0001-4000-8000-000000000001}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{9B000001-0001-4000-8000-000000000001}.Release|Any CPU.Build.0 = Release|Any CPU
-		{9B000001-0002-4000-8000-000000000002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{9B000001-0002-4000-8000-000000000002}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{9B000001-0002-4000-8000-000000000002}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{9B000001-0002-4000-8000-000000000002}.Release|Any CPU.Build.0 = Release|Any CPU
-		{9B000001-0003-4000-8000-000000000003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{9B000001-0003-4000-8000-000000000003}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{9B000001-0003-4000-8000-000000000003}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{9B000001-0003-4000-8000-000000000003}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2EF92381-E966-4470-922B-312E0B96404E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2EF92381-E966-4470-922B-312E0B96404E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2EF92381-E966-4470-922B-312E0B96404E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2EF92381-E966-4470-922B-312E0B96404E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{82640EBA-B176-41C0-B37B-230BC1C5190D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{82640EBA-B176-41C0-B37B-230BC1C5190D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{82640EBA-B176-41C0-B37B-230BC1C5190D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{82640EBA-B176-41C0-B37B-230BC1C5190D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F2897AC3-8DA7-4B27-B5A0-463B419AAEC3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F2897AC3-8DA7-4B27-B5A0-463B419AAEC3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F2897AC3-8DA7-4B27-B5A0-463B419AAEC3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F2897AC3-8DA7-4B27-B5A0-463B419AAEC3}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

@@ -135,7 +135,7 @@ public class PlcInspectorTests
 
         Assert.Equal("DB_PlantProcess", report.BlockName);
         Assert.False(report.IsOptimized);
-        Assert.Empty(report.Conflicts);
+        Assert.Empty(report.Warnings);
 
         Assert.Equal("DB10.DBX0.0", report.Fields.Single(f => f.Path == "EmergencyStopOk").S7Address);
         Assert.Equal("DB10.DBX0.3", report.Fields.Single(f => f.Path == "Pump01RunCmd").S7Address);
@@ -232,5 +232,35 @@ public class PlcInspectorTests
         var refused = new SocketException((int)SocketError.ConnectionRefused);
         string formatted = DiagnosticErrorFormatter.FormatModbusError(refused, "127.0.0.1", 502, 0);
         Assert.Contains("TCP Connection Refused", formatted);
+    }
+
+    [Fact]
+    public void TiaDbAnalyzer_EmitsExplicitWarningForUnresolvedUdtTypesAndInvalidArrayBounds()
+    {
+        const string src = """
+DATA_BLOCK "DB_WithUdt"
+{ S7_Optimized_Access := 'FALSE' }
+   VAR
+      Flag : Bool;
+      Drive : "UDT_MotorDrive";
+      BadArr : Array[5..1] of Int;
+   END_VAR
+BEGIN
+END_DATA_BLOCK
+""";
+        var report = TiaDbAnalyzer.Analyze(src, dbNumber: 20);
+        Assert.Equal(2, report.Warnings.Count);
+        Assert.Contains(report.Warnings, w => w.Contains("UDT_MotorDrive"));
+        Assert.Contains(report.Warnings, w => w.Contains("[5..1]"));
+        Assert.Equal("UNRESOLVED (UDT)", report.Fields.Single(f => f.Path == "Drive").S7Address);
+    }
+
+    [Fact]
+    public void S7LiveProbe_FormatsSignedDIntAlongsideUintHexAndFloat()
+    {
+        uint rawNeg500 = unchecked((uint)-500);
+        string text = S7LiveProbe.FormatS7Value(rawNeg500);
+        Assert.Contains("dint: -500", text);
+        Assert.Contains("0xFFFFFE0C", text);
     }
 }

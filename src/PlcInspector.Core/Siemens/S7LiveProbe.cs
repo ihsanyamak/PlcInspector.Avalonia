@@ -166,10 +166,10 @@ public static class S7LiveProbe
         return await session.PollTagsAsync(addresses, timeoutMs, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static string FormatS7Value(object? val) => val switch
+    public static string FormatS7Value(object? val) => val switch
     {
         null => "null",
-        uint u => $"{u} (0x{u:X8} | float: {BitConverter.Int32BitsToSingle(unchecked((int)u)).ToString("F2", CultureInfo.InvariantCulture)})",
+        uint u => $"{u} (0x{u:X8} | dint: {unchecked((int)u)} | float: {BitConverter.Int32BitsToSingle(unchecked((int)u)).ToString("F2", CultureInfo.InvariantCulture)})",
         ushort w => $"{w} (0x{w:X4} | int16: {unchecked((short)w)})",
         byte b => $"{b} (0x{b:X2})",
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),

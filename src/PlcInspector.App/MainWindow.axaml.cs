@@ -832,16 +832,17 @@ public partial class MainWindow : Window
         string layout = report.IsOptimized ? "Optimized (symbolic only)" : "Non-Optimized (absolute S7 offsets)";
         DbSummaryText.Text = $"{report.BlockName} (DB{report.DbNumber})  |  {layout}  |  {report.Fields.Count} fields  |  {report.TotalByteLength} bytes";
 
-        if (report.Conflicts.Count > 0)
+        if (report.Warnings.Count > 0)
         {
             ConflictBanner.IsVisible = true;
-            ConflictBannerText.Text = string.Join('\n', report.Conflicts.Select(c => $"{c.TagA} vs {c.TagB}: {c.Description}"));
-            Log(DiagnosticSeverity.Warn, "TIA-DB", $"Analyzed {report.BlockName} (DB{report.DbNumber}): {report.Conflicts.Count} conflict(s) found.");
+            ConflictBannerText.Text = string.Join('\n', report.Warnings);
+            foreach (var w in report.Warnings)
+                Log(DiagnosticSeverity.Warn, "TIA-DB", w);
         }
         else
         {
             ConflictBanner.IsVisible = false;
-            Log(DiagnosticSeverity.Ok, "TIA-DB", $"Analyzed {report.BlockName} (DB{report.DbNumber}): {report.Fields.Count} fields, {report.TotalByteLength} bytes, 0 overlaps.");
+            Log(DiagnosticSeverity.Ok, "TIA-DB", $"Analyzed {report.BlockName} (DB{report.DbNumber}): {report.Fields.Count} fields, {report.TotalByteLength} bytes, 0 warnings.");
         }
     }
 }
