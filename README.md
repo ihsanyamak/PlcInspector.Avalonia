@@ -5,7 +5,7 @@
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Cross-platform **Avalonia 11** desktop commissioning utility for industrial automation engineers. Supports full **Modbus TCP (`FC01`–`FC16`)** reading and writing with simultaneous **4-endian (`ABCD`, `CDAB`, `BADC`, `DCBA`)** decoding/encoding and a live **wire-level TX/RX MBAP Hex Frame Monitor**, probes **Siemens S7** PLCs over ISO-on-TCP, and analyzes **TIA Portal `.db`** offsets and SCADA/HMI address overlaps — complete with a **1-click built-in NModbus TCP Simulator** so you can try everything locally without hardware.
+Cross-platform **Avalonia 11** desktop test and debugging tool for Modbus TCP, Siemens S7, and TIA Portal `.db` files. Supports full **Modbus TCP (`FC01`–`FC16`)** reading and writing with simultaneous **4-endian (`ABCD`, `CDAB`, `BADC`, `DCBA`)** decoding/encoding and a live **wire-level TX/RX MBAP Hex Frame Monitor**, probes **Siemens S7** PLCs over ISO-on-TCP, and analyzes **TIA Portal `.db`** offsets and SCADA/HMI address overlaps — complete with a **1-click built-in NModbus TCP Simulator** so you can try everything locally without hardware.
 
 ![PlcInspector.Avalonia Live Preview](docs/preview.png)
 
@@ -15,7 +15,7 @@ During plant commissioning, integration engineers routinely lose hours guessing 
 
 ## Features
 
-- **Full Modbus TCP Commissioning (`FC01`–`FC16`) & Persistent `Connect / Disconnect` Session**
+- **Full Modbus TCP Read/Write Testing (`FC01`–`FC16`) & Persistent `Connect / Disconnect` Session**
   - Explicit persistent TCP **`Connect` / `Disconnect`** lifecycle (avoids socket churn on PLC connection tables) with live status badges and configurable Poll Rate (`250 ms` / `500 ms` / `1000 ms` / `2000 ms`, default Port `502`).
   - **Read functions:** `FC01` (Coils `0x`), `FC02` (Discrete Inputs `1x`), `FC03` (Holding Registers `4x`), and `FC04` (Input Registers `3x`).
   - **Write functions:** `FC05` (Single Coil), `FC06` (Single Register — decimal, negative Int16, or `0xHex`), `FC15` (Multiple Coils), `FC16` (Multiple Registers, plus direct **`Float32`** and **`Int32`** writing in any chosen `ABCD`/`CDAB`/`BADC`/`DCBA` byte/word order).
